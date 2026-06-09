@@ -1,0 +1,208 @@
+import cv2
+import numpy as np
+import logging
+from typing import List, Dict, Any, Tuple
+
+logger = logging.getLogger("app.cv_engine")
+
+class CVEngine:
+    def __init__(
+        self,
+        min_area: float = 15.0,      # Minimum pixel area (lowered to catch smaller holes/marker dots)
+        max_area: float = 5000.0,    # Maximum pixel area
+        min_circularity: float = 0.50, # Roundness threshold (lowered to allow irregular marker dots)
+        min_solidity: float = 0.75,    # Solidity threshold (lowered)
+        aspect_ratio_range: Tuple[float, float] = (0.5, 2.0), # Allowable stretch ratio (widened)
+        proximity_threshold_px: float = 15.0 # Max pixel distance to consider a hole as pre-existing
+    ):
+        self.min_area = min_area
+        self.max_area = max_area
+        self.min_circularity = min_circularity
+        self.min_solidity = min_solidity
+        self.aspect_ratio_range = aspect_ratio_range
+        self.proximity_threshold_px = proximity_threshold_px
+
+    def align_images(self, baseline_img: np.ndarray, current_img: np.ndarray) -> np.ndarray:
+        """
+        Aligns current_img to baseline_img using ORB feature matching and Homography.
+        Falls back to current_img if alignment fails.
+        """
+        try:
+            gray_base = cv2.cvtColor(baseline_img, cv2.COLOR_BGR2GRAY)
+            gray_curr = cv2.cvtColor(current_img, cv2.COLOR_BGR2GRAY)
+
+            # Initialize ORB detector
+            orb = cv2.ORB_create(nfeatures=1500)
+            kp1, des1 = orb.detectAndCompute(gray_base, None)
+            kp2, des2 = orb.detectAndCompute(gray_curr, None)
+
+            if des1 is None or des2 is None or len(kp1) < 10 or len(kp2) < 10:
+                logger.warning("Not enough features for image registration. Using unaligned current frame.")
+                return current_img
+
+            # Match features using Brute Force Hamming distance
+            bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+            matches = bf.match(des1, des2)
+            matches = sorted(matches, key=lambda x: x.distance)[:100]
+
+            if len(matches) < 4:
+                logger.warning("Fewer than 4 feature matches. Alignment homography calculation skipped.")
+                return current_img
+
+            # Extract location of good matches
+            src_pts = np.float32([kp1[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
+            dst_pts = np.float32([kp2[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
+
+            # Find homography matrix using RANSAC
+            H, mask = cv2.findHomography(dst_pts, src_pts, cv2.RANSAC, 5.0)
+
+            if H is None:
+                logger.warning("Homography matrix estimation failed. Using unaligned current frame.")
+                return current_img
+
+            # Warp current image to match baseline perspective
+            height, width, channels = baseline_img.shape
+            aligned_img = cv2.warpPerspective(current_img, H, (width, height))
+            return aligned_img
+
+        except Exception as e:
+            logger.error(f"Image registration failed with error: {e}. Defaulting to unaligned frame.")
+            return current_img
+
+    def detect_holes(
+        self, 
+        baseline_path: str, 
+        current_path: str, 
+        existing_shots: List[Dict[str, Any]],
+        align: bool = True
+    ) -> List[Dict[str, Any]]:
+        """
+        Executes the detection pipeline:
+        1. Loads baseline & current frame.
+        2. Registers (aligns) current frame if align=True.
+        3. Computes absolute difference.
+        4. Thresholds & morphological cleaning.
+        5. Contour-based candidate extraction.
+        6. Deduplicates against already recorded shots in the session.
+        """
+        baseline_img = cv2.imread(baseline_path)
+        current_img = cv2.imread(current_path)
+
+        if baseline_img is None or current_img is None:
+            raise ValueError("Failed to load baseline or current image from disk.")
+
+        # Step 1: Align current image to baseline if requested
+        if align:
+            aligned_current = self.align_images(baseline_img, current_img)
+        else:
+            aligned_current = current_img
+
+        # Step 2: Grayscale and Blur
+        gray_base = cv2.cvtColor(baseline_img, cv2.COLOR_BGR2GRAY)
+        gray_curr = cv2.cvtColor(aligned_current, cv2.COLOR_BGR2GRAY)
+        
+        blur_base = cv2.GaussianBlur(gray_base, (5, 5), 0)
+        blur_curr = cv2.GaussianBlur(gray_curr, (5, 5), 0)
+
+        # Normalize brightness to handle auto-exposure changes
+        mean_base = np.mean(blur_base)
+        mean_curr = np.mean(blur_curr)
+        if mean_curr > 0:
+            scale_factor = mean_base / mean_curr
+            scale_factor = min(max(scale_factor, 0.7), 1.3) # Cap to avoid extreme noise scaling
+            blur_curr = np.clip(blur_curr * scale_factor, 0, 255).astype(np.uint8)
+
+        # Step 3: Binarize baseline using Otsu to get the optimal threshold for the target sheet
+        thresh_val, bin_base = cv2.threshold(blur_base, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+        
+        # Binarize current frame using the exact same threshold value (since current is already normalized)
+        _, bin_curr = cv2.threshold(blur_curr, thresh_val, 255, cv2.THRESH_BINARY_INV)
+
+        # Dilate the baseline markings to create a safety mask around all pre-existing target rings/lines
+        # This completely eats up any sub-pixel camera shifts or edge blur changes!
+        dilation_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+        dilated_base = cv2.dilate(bin_base, dilation_kernel, iterations=1)
+
+        # Step 4: Directed binary difference: find dark spots in current that were NOT in the dilated baseline
+        diff_binary = cv2.bitwise_and(bin_curr, cv2.bitwise_not(dilated_base))
+
+        # Step 5: Morphological Operations (Opening to remove noise, Closing to fill holes)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        cleaned = cv2.morphologyEx(diff_binary, cv2.MORPH_OPEN, kernel, iterations=1)
+        cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel, iterations=1)
+
+        # Step 6: Find contours
+        contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        
+        new_holes = []
+        
+        for c in contours:
+            # Area filtering
+            area = cv2.contourArea(c)
+            if not (self.min_area <= area <= self.max_area):
+                continue
+
+            # Perimeter for circularity
+            perimeter = cv2.arcLength(c, True)
+            if perimeter == 0:
+                continue
+
+            # Circularity filter
+            circularity = (4.0 * np.pi * area) / (perimeter ** 2)
+            if circularity < self.min_circularity:
+                continue
+
+            # Convex hull and solidity filter
+            hull = cv2.convexHull(c)
+            hull_area = cv2.contourArea(hull)
+            solidity = area / hull_area if hull_area > 0 else 0
+            if solidity < self.min_solidity:
+                continue
+
+            # Aspect ratio check
+            x, y, w, h = cv2.boundingRect(c)
+            aspect_ratio = float(w) / h
+            if not (self.aspect_ratio_range[0] <= aspect_ratio <= self.aspect_ratio_range[1]):
+                continue
+
+            # Centroid calculations
+            M = cv2.moments(c)
+            if M["m00"] == 0:
+                continue
+            cX = M["m10"] / M["m00"]
+            cY = M["m01"] / M["m00"]
+
+            # Equivalent circle diameter calculation
+            equiv_diameter = np.sqrt(4.0 * area / np.pi)
+
+            # Confidence calculation (average of normalized roundness & solidity metrics)
+            confidence = float((circularity + solidity) / 2.0)
+            confidence = min(max(confidence, 0.0), 1.0)
+
+            # Step 7: Deduplicate candidate against existing shots list
+            is_new = True
+            for shot in existing_shots:
+                dist = np.sqrt((cX - shot["x_raw"])**2 + (cY - shot["y_raw"])**2)
+                # If within threshold distance, this hole was already captured
+                if dist < self.proximity_threshold_px:
+                    is_new = False
+                    break
+
+            if is_new:
+                # Store contour as a flat coordinate list for serialization [[x1, y1], [x2, y2], ...]
+                raw_contour_pts = [pt[0].tolist() for pt in c]
+                new_holes.append({
+                    "x_raw": float(cX),
+                    "y_raw": float(cY),
+                    "diameter_px": float(equiv_diameter),
+                    "confidence": confidence,
+                    "area": float(area),
+                    "circularity": float(circularity),
+                    "solidity": float(solidity),
+                    "aspect_ratio": float(aspect_ratio),
+                    "raw_contour": raw_contour_pts
+                })
+
+        return new_holes
+
+cv_engine = CVEngine()

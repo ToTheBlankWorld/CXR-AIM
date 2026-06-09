@@ -1,0 +1,33 @@
+# Dependency directories
+node_modules/
+venv/
+.venv/
+env/
+.env
+.env.local
+.env.*.local
+
+# Next.js build output
+.next/
+out/
+
+# Python cache files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+
+# Databases
+*.db
+*.sqlite3
+
+# Uploads and temporary target images
+backend/uploads/*
+!backend/uploads/.gitkeep
+uploads/*
+
+# OS files
+.DS_Store
+Thumbs.db
