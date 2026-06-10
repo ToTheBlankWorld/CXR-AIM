@@ -42,8 +42,9 @@ def install_backend_deps():
         print(f"{COLOR_SYSTEM}[LAUNCHER] Upgrading pip...{COLOR_RESET}")
         subprocess.run([python_exe, "-m", "pip", "install", "--upgrade", "pip"], cwd=backend_dir)
 
-    print(f"{COLOR_SYSTEM}[LAUNCHER] Verifying backend packages from requirements.txt...{COLOR_RESET}")
-    subprocess.run([pip_exe, "install", "-r", "requirements.txt"], cwd=backend_dir)
+    root_req = os.path.join(os.getcwd(), "requirements.txt")
+    print(f"{COLOR_SYSTEM}[LAUNCHER] Verifying packages from root requirements.txt...{COLOR_RESET}")
+    subprocess.run([pip_exe, "install", "-r", root_req])
     return python_exe
 
 def install_frontend_deps():
