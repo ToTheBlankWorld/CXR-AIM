@@ -3,11 +3,12 @@
 CXR-AIM is a professional-grade computer vision platform built to detect, align, and analyze bullet impacts on paper targets. Starting with a binarized shape differencing prototype (marker dots), it is architecturally structured to scale to military-grade shooting performance analytics.
 
 ## 🚀 Key Features
-1. **Adaptive Target Registration**: Combines ORB keypoints and RANSAC Homography mapping to align current target feeds with original baselines, neutralizing camera shake or windage.
-2. **Precision Image Differencing**: Extracts new bullet impacts using Gaussian blur filter noise reduction and Otsu threshold binarization.
-3. **Contour Profiling Filter**: Rejects dust and target glare by filtering shape area, solidity ($S > 0.80$), circularity ($C > 0.65$), and aspect ratio.
-4. **Real-time Synchronization**: Streams new shot events from the FastAPI engine to Next.js clients over WebSockets in sub-100ms.
-5. **Interactive Vector Canvas**: Renders scalable overlay bounding circles, raw pixel coordinates, and shot index tags.
+1. **Single-Command Launcher**: A unified launcher script automatically provisions virtual environments, installs Python/Node dependencies, manages background servers, and handles clean terminations.
+2. **Robust Target Calibration**: Multi-strategy border detection (Adaptive Gaussian Thresholding, Canny edges + morph dilation, and Otsu global thresholding) combined with dynamic epsilon scanning to lock 4-corner paper quads under complex room lighting.
+3. **Lanczos & Lossless Image Quality**: Employs bicubic Lanczos-4 interpolation for perspective warping and saves capture frames at 100% JPEG quality to eliminate lossy compression artifacts.
+4. **Before/After Differencing Engine**: Warps frame captures using locked homography matrices, syncs threshold levels, and uses dilated baseline masks to completely ignore pre-existing lines, rings, and target branding.
+5. **Real-time Synchronization**: Streams new shot events from the FastAPI engine to Next.js clients over WebSockets in sub-100ms.
+6. **Interactive Vector Canvas**: Renders scalable overlay bounding circles, raw pixel coordinates, and shot index tags with high-quality browser smoothing.
 
 ---
 
@@ -23,9 +24,8 @@ cxr-aim-platform/
 │   │   ├── services/              # OpenCV CVEngine & WS Manager
 │   │   └── main.py                # Server entry point
 │   ├── Dockerfile
-│   ├── generate_test_images.py    # Synthetic target generator for test runs
-│   ├── requirements.txt           # Python package lists
-│   └── run.py                     # Local uvicorn launcher
+│   ├── generate_test_images.py    # Synthetic target generator for offline test runs
+│   └── run.py                     # Local uvicorn backend runner
 ├── frontend/                      # Next.js React Dashboard
 │   ├── src/
 │   │   ├── app/                   # Next.js App Router (Layout & Pages)
@@ -33,6 +33,8 @@ cxr-aim-platform/
 │   │   ├── store/                 # Zustand global store
 │   └── Dockerfile
 ├── docker-compose.yml             # Single-command container orchestrator
+├── requirements.txt               # Unified Python package lists (Root level)
+├── start_platform.py              # Unified single-command launcher
 └── README.md
 ```
 
@@ -40,46 +42,44 @@ cxr-aim-platform/
 
 ## 🛠️ Getting Started (Local Run)
 
-You can run the entire platform locally on your machine with SQLite (default) in just a few steps.
+You can run the entire platform locally on your machine with SQLite (default) in just a single command.
 
-### 1. Start the Backend Service
-Ensure you have Python 3.12+ installed.
+### Single-Command Start
+Ensure you have Python 3.12+ and Node.js 18+ installed. From the root directory:
 ```bash
-# Navigate to backend directory
-cd backend
-
-# Create virtual environment
-python -m venv venv
-# Activate virtual env:
-# Windows:
-.\venv\Scripts\activate
-# Linux/macOS:
-source venv/bin/activate
-
-# Install requirements
-pip install -r requirements.txt
-
-# Start the server (runs on http://localhost:8000)
-python run.py
+python start_platform.py
 ```
+This launcher will automatically:
+1. Initialize the Python virtual environment (`backend/venv`) and upgrade `pip`.
+2. Install all backend python packages from the root `requirements.txt`.
+3. Check and install all frontend node packages via `npm install`.
+4. Spin up the FastAPI backend on port `8000` and the Next.js frontend on port `3000`.
+5. Gracefully terminate all subprocesses when you press `Ctrl+C`.
 
-### 2. Run the Next.js Frontend Dashboard
-Ensure you have Node.js 18+ installed.
-```bash
-# Navigate to frontend directory (in a new terminal tab)
-cd frontend
-
-# Install package dependencies
-npm install
-
-# Start local server (runs on http://localhost:3000)
-npm run dev
-```
 Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
 ---
 
-## 🎯 Testing the CV Pipeline (Synthetic Target Generator)
+## 📷 Live Physical Camera Workflow
+
+If using an external webcam pointed at a physical paper target on a wall:
+
+1. **Connect Camera**:
+   - In the "Live Camera Integration" panel, enter your webcam index (typically `0` or `1`) or an IP Stream URL, and click **CONNECT**.
+2. **Step 1: Calibrate Target**:
+   - Hang a rectangular target sheet on the wall and click **CALIBRATE**. 
+   - The platform will auto-detect the paper borders and warp the perspective to a centered `1000x1000` grid with a `15%` margin (preventing edge crop-offs). 
+   - Check the console logs: if room lighting is uneven, the launcher will warn you if it fell back to a default center crop.
+3. **Step 2: Before Fire**:
+   - Clear any previous shots, then click **📷 BEFORE FIRE** to capture a pristine reference snapshot of the target rings.
+4. **Step 3: Trigger Fired**:
+   - Shoot the target (or mark a dark dot with a marker), then click **🔥 TRIGGER FIRED**.
+   - The platform warps the current feed, subtracts the baseline target elements, overlays a green mark, and publishes the shot instantly to the history table.
+   - Click **CLEAR MARKS** in the visualizer header to reset the canvas back to your baseline.
+
+---
+
+## 🎯 Offline Testing (Synthetic Target Generator)
 
 To test the OpenCV target registration, image warping, and marker-hole extraction immediately without a physical camera:
 
@@ -94,18 +94,12 @@ To test the OpenCV target registration, image warping, and marker-hole extractio
 
 2. **Initialize Session**:
    - Open the Dashboard ([http://localhost:3000](http://localhost:3000)).
-   - Click **NEW SESSION** and type a session name (e.g., "Morning Calibration").
-   - Click **CREATE SESSION**.
+   - Click **NEW SESSION** and create a default or custom session.
 
-3. **Upload Baseline Target**:
-   - In the "Session Calibration" panel, select **UPLOAD BASE** under Step 1.
-   - Select the generated `test_baseline.jpg` file.
-   - The canvas will render the target baseline.
-
-4. **Process Shooting Frame**:
-   - Under Step 2, select **ANALYZE FRAME**.
-   - Select the generated `test_capture.jpg` file.
-   - The platform will execute homography perspective correction, difference the frames, extract the 3 new shots, record them in the database, and instantly push them over the WebSocket pipeline to the canvas overlay and shot history table!
+3. **Upload Files Manually**:
+   - Select **UPLOAD BASE** under manual uploads (bottom of left panel) and choose `test_baseline.jpg`.
+   - Select **ANALYZE FILE** and choose `test_capture.jpg`.
+   - The pipeline will execute homography perspective correction, difference the frames, extract the 3 new shots, record them in the database, and instantly push them over the WebSocket pipeline to the canvas overlay and shot history table!
 
 ---
 
