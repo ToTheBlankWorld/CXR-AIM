@@ -2,6 +2,26 @@
 
 CXR-AIM is a professional-grade computer vision platform built to detect, align, and analyze bullet impacts on paper targets. Starting with a binarized shape differencing prototype (marker dots), it is architecturally structured to scale to military-grade shooting performance analytics.
 
+## 💻 Technology Stack
+
+*   **Backend Services**: 
+    *   **Core Engine**: Python 3.12, FastAPI
+    *   **Computer Vision**: OpenCV (image processing, contour filtering, homography mapping)
+    *   **Database**: SQLite (default local development) & PostgreSQL (production Docker compose setup)
+    *   **ORM**: SQLAlchemy 2.0 (fully async via `aiosqlite` and `asyncpg`)
+    *   **Server**: Uvicorn (real-time ASGI server)
+*   **Frontend Dashboard**:
+    *   **Framework**: Next.js 15+ (App Router, React 19)
+    *   **Styling**: Tailwind CSS
+    *   **State Management**: Zustand
+    *   **Icons**: Lucide React
+    *   **Interactive Graphics**: HTML5 Canvas API (dynamic rendering, coordinate scaling, vector overlays)
+*   **DevOps & Deployment**:
+    *   **Containerization**: Docker & Docker Compose
+    *   **Unified Orchestrator**: Python background manager (`start_platform.py`)
+
+---
+
 ## 🚀 Key Features
 1. **Single-Command Launcher**: A unified launcher script automatically provisions virtual environments, installs Python/Node dependencies, manages background servers, and handles clean terminations.
 2. **Robust Target Calibration**: Multi-strategy border detection (Adaptive Gaussian Thresholding, Canny edges + morph dilation, and Otsu global thresholding) combined with dynamic epsilon scanning to lock 4-corner paper quads under complex room lighting.
