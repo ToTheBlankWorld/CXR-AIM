@@ -1,0 +1,289 @@
+"""
+AprilTag A4 warp service for CXR-AIM platform.
+Detects 4+ AprilTags, recovers paper corners, warps to canonical A4 (2100x2970).
+"""
+
+import os
+import sys
+import time
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+import cv2
+import numpy as np
+from pupil_apriltags import Detector
+
+A4_W, A4_H = 2100, 2970
+TAG_MIN_COUNT = 3
+
+_DET = None
+
+TAG_MARGIN_MM = 20.0
+MM_PER_PX = 10.0
+
+# --- AprilTag outdoor detection settings ---
+ENABLE_CLAHE = True
+CLAHE_CLIP_LIMIT = 3.5
+AUTO_MARGIN_MIN = 0.15
+AUTO_MARGIN_MAX = 0.5
+DETECT_AT_NATIVE_RESOLUTION = False
+# --- End settings ---
+
+
+# ---------------------------------------------------------------------------
+# Multi-scale AprilTag detection
+# ---------------------------------------------------------------------------
+
+def _preprocess(gray: np.ndarray) -> np.ndarray:
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    eq = clahe.apply(gray)
+    blur = cv2.GaussianBlur(eq, (0, 0), 1.0)
+    return cv2.addWeighted(eq, 1.5, blur, -0.5, 0)
+
+
+def _detect_at_scale(gray: np.ndarray, family: str, scale: float,
+                     min_area_px: float) -> list:
+    if scale != 1.0:
+        h, w = gray.shape
+        gray = cv2.resize(gray, (int(w * scale), int(h * scale)),
+                          interpolation=cv2.INTER_CUBIC)
+
+    if ENABLE_CLAHE:
+        processed = cv2.createCLAHE(clipLimit=CLAHE_CLIP_LIMIT, tileGridSize=(8, 8)).apply(gray)
+    else:
+        processed = _preprocess(gray)
+    global _DET
+    if _DET is None:
+        _DET = Detector(families=family)
+    raw = _DET.detect(processed, estimate_tag_pose=False, camera_params=None, tag_size=None)
+
+    validated = []
+    h_h, w_w = processed.shape[:2]
+    for tag in raw:
+        if tag.hamming > 1:
+            continue
+        cx, cy = float(tag.center[0]), float(tag.center[1])
+        if cx < 3 or cx > w_w - 3 or cy < 3 or cy > h_h - 3:
+            continue
+        corners = tag.corners.astype(np.float32)
+        area = cv2.contourArea(corners.reshape(-1, 1, 2))
+        if area < min_area_px or area > h_h * w_w * 0.5:
+            continue
+
+        if scale != 1.0:
+            corners /= scale
+            cx, cy = cx / scale, cy / scale
+
+        validated.append({
+            "id": tag.tag_id,
+            "corners": corners,
+            "center": np.array([cx, cy], dtype=np.float32),
+            "hamming": tag.hamming,
+            "decision_margin": getattr(tag, "decision_margin", 0.0),
+        })
+    return validated
+
+
+def detect_tags(gray: np.ndarray, family: str = "tag36h11",
+                tag_size_mm: float = 15.0) -> list:
+    scales = [1.0] if DETECT_AT_NATIVE_RESOLUTION else [1.0, 1.5]
+    for s in scales:
+        tags = _detect_at_scale(gray, family, s, 16)
+        if len(tags) >= TAG_MIN_COUNT:
+            return tags
+    return tags
+
+
+# ---------------------------------------------------------------------------
+# Paper recovery
+# ---------------------------------------------------------------------------
+
+def _sort_tags_by_position(tags: list) -> list:
+    centers = [(t["center"][0], t["center"][1], t) for t in tags]
+    centers.sort(key=lambda c: c[1])
+    top = sorted(centers[:2], key=lambda c: c[0])
+    bot = sorted(centers[2:], key=lambda c: c[0])
+    return [top[0][2], top[1][2], bot[1][2], bot[0][2]]
+
+
+_SCORE_FNS = [
+    lambda c: c[0] + c[1],   # TL: minimize x+y (top-leftmost)
+    lambda c: -c[0] + c[1],  # TR: minimize -x+y (top-rightmost)
+    lambda c: -c[0] - c[1],  # BR: minimize -x-y (bottom-rightmost)
+    lambda c: c[0] - c[1],   # BL: minimize x-y (bottom-leftmost)
+]
+_POSITION_NAMES = ["TL", "TR", "BR", "BL"]
+
+
+def _pick_outward_corner(tag: dict, position_idx: int) -> np.ndarray:
+    corners = tag["corners"]
+    best = min(range(4), key=lambda j: _SCORE_FNS[position_idx](corners[j]))
+    return corners[best]
+
+
+def _infer_tag_positions(centers_sorted: list) -> tuple:
+    """
+    Given 3 tags sorted by Y, determine which paper positions they occupy
+    and which corner is missing.
+    Returns (tag_indices, pos_indices, missing_idx).
+    """
+    y_gap_12 = centers_sorted[1][1] - centers_sorted[0][1]
+    y_gap_23 = centers_sorted[2][1] - centers_sorted[1][1]
+
+    if y_gap_23 > y_gap_12:
+        # 2 top (indices 0,1), 1 bottom (index 2)
+        top_sorted = sorted(centers_sorted[:2], key=lambda c: c[0])
+        bot = centers_sorted[2]
+        mid_x = (top_sorted[0][0] + top_sorted[1][0]) / 2
+        if bot[0] > mid_x:
+            # bottom tag is BR, missing BL
+            return [top_sorted[0][2], top_sorted[1][2], bot[2]], [0, 1, 2], 3
+        else:
+            # bottom tag is BL, missing BR
+            return [top_sorted[0][2], top_sorted[1][2], bot[2]], [0, 1, 3], 2
+    else:
+        # 1 top (index 0), 2 bottom (indices 1,2)
+        top = centers_sorted[0]
+        bot_sorted = sorted(centers_sorted[1:], key=lambda c: c[0])
+        mid_x = (bot_sorted[0][0] + bot_sorted[1][0]) / 2
+        if top[0] > mid_x:
+            # top tag is TR, missing TL
+            return [top[2], bot_sorted[0][2], bot_sorted[1][2]], [1, 3, 2], 0
+        else:
+            # top tag is TL, missing TR
+            return [top[2], bot_sorted[0][2], bot_sorted[1][2]], [0, 3, 2], 1
+
+
+def _sort_to_tl_tr_br_bl(pts: np.ndarray) -> np.ndarray:
+    s = pts[np.argsort(pts[:, 1])]
+    top = s[:2][np.argsort(s[:2, 0])]
+    bot = s[2:][np.argsort(s[2:, 0])]
+    return np.array([top[0], top[1], bot[1], bot[0]], dtype=np.float32)
+
+
+def _compute_auto_margin(tags: list, paper: np.ndarray) -> float:
+    tag_diags = []
+    for t in tags:
+        c = t["corners"]
+        tag_diags.append(float(np.linalg.norm(c[0] - c[2])))
+    avg_tag_diag = np.mean(tag_diags)
+    center = paper.mean(axis=0)
+    avg_corner_dist = float(np.mean([np.linalg.norm(pc - center) for pc in paper]))
+    if avg_corner_dist < 1.0:
+        return 0.2
+    margin = avg_tag_diag / (avg_corner_dist * 2)
+    return max(AUTO_MARGIN_MIN, min(AUTO_MARGIN_MAX, margin))
+
+
+def recover_paper_corners(tags: list, image: np.ndarray,
+                          margin_factor: float = 0.0,
+                          auto_margin: bool = False) -> Optional[np.ndarray]:
+    if len(tags) < 3:
+        return None
+
+    if len(tags) >= 4:
+        sorted_tags = _sort_tags_by_position(tags)
+        paper = np.zeros((4, 2), dtype=np.float32)
+        for i in range(4):
+            paper[i] = _pick_outward_corner(sorted_tags[i], i)
+    else:
+        # 3-tag: determine positions via Y-sorting, pick outward corners, compute 4th via parallelogram
+        centers = [(t["center"][0], t["center"][1], i) for i, t in enumerate(tags)]
+        centers.sort(key=lambda c: c[1])
+        tag_indices, pos_indices, missing_idx = _infer_tag_positions(centers)
+
+        three_corners = []
+        for tag_i, pos_i in zip(tag_indices, pos_indices):
+            three_corners.append(_pick_outward_corner(tags[tag_i], pos_i))
+        three_corners = np.array(three_corners, dtype=np.float32)
+
+        # Parallelogram rule for 4th corner: P_missing = opposite_pair[0] + opposite_pair[1] - adjacent
+        if missing_idx == 0:      # missing TL
+            fourth = three_corners[1] + three_corners[2] - three_corners[0]
+            all_four = np.array([fourth, three_corners[0], three_corners[1], three_corners[2]])
+        elif missing_idx == 1:    # missing TR
+            fourth = three_corners[0] + three_corners[2] - three_corners[1]
+            all_four = np.array([three_corners[0], fourth, three_corners[1], three_corners[2]])
+        elif missing_idx == 2:    # missing BR
+            fourth = three_corners[0] + three_corners[1] - three_corners[2]
+            all_four = np.array([three_corners[0], three_corners[1], fourth, three_corners[2]])
+        else:                     # missing BL
+            fourth = three_corners[0] + three_corners[2] - three_corners[1]
+            all_four = np.array([three_corners[0], three_corners[1], three_corners[2], fourth])
+        paper = _sort_to_tl_tr_br_bl(all_four)
+
+    if auto_margin and len(tags) >= 3:
+        margin_factor = _compute_auto_margin(tags, paper)
+
+    if margin_factor > 0:
+        cx = paper[:, 0].mean()
+        cy = paper[:, 1].mean()
+        for i in range(4):
+            vec = paper[i] - np.array([cx, cy])
+            paper[i] = paper[i] + vec * margin_factor
+
+    return paper
+
+
+# ---------------------------------------------------------------------------
+# Warp to A4
+# ---------------------------------------------------------------------------
+
+def warp_to_a4(image: np.ndarray, corners: np.ndarray) -> np.ndarray:
+    src_pts = np.array(corners, dtype=np.float32)
+    dst_pts = np.array([
+        [0, 0], [A4_W - 1, 0], [A4_W - 1, A4_H - 1], [0, A4_H - 1]
+    ], dtype=np.float32)
+    H = cv2.getPerspectiveTransform(src_pts, dst_pts)
+    return cv2.warpPerspective(image, H, (A4_W, A4_H),
+                                flags=cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_CONSTANT,
+                                borderValue=255)
+
+
+# ---------------------------------------------------------------------------
+# Service class for CXR-AIM integration
+# ---------------------------------------------------------------------------
+
+class AprilTagService:
+    """
+    Service wrapper around AprilTag detection + A4 warp.
+    Used by CameraService to replace contour-based paper detection.
+    """
+
+    def __init__(self, tag_family: str = "tag36h11", tag_size_mm: float = 15.0,
+                 margin: float = 0.2, auto_margin: bool = True, min_tags: int = 3):
+        self.tag_family = tag_family
+        self.tag_size_mm = tag_size_mm
+        self.margin = margin
+        self.auto_margin = auto_margin
+        self.min_tags = min_tags
+
+    def detect_and_warp(self, image: np.ndarray) -> Tuple[Optional[np.ndarray], Optional[np.ndarray], list]:
+        """
+        Detect AprilTags in image, recover paper corners, and warp to A4.
+
+        Returns:
+            (warped_image, paper_corners, detected_tags)
+            warped_image is None if < min_tags tags detected.
+        """
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        tags = detect_tags(gray, self.tag_family, self.tag_size_mm)
+        if len(tags) < self.min_tags:
+            return None, None, tags
+
+        corners = recover_paper_corners(tags, image, self.margin, self.auto_margin)
+        if corners is None:
+            return None, None, tags
+
+        warped = warp_to_a4(image, corners)
+        return warped, corners, tags
+
+    def get_tag_count(self, image: np.ndarray) -> int:
+        """Quick check: how many AprilTags are visible in the image."""
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        tags = detect_tags(gray, self.tag_family, self.tag_size_mm)
+        return len(tags)
+
+
+apriltag_service = AprilTagService()

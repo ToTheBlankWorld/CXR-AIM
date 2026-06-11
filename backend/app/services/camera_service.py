@@ -5,13 +5,14 @@ import time
 import os
 import logging
 from typing import Optional, Tuple
+from datetime import datetime
 from app.core.config import settings
 from app.services.cv_engine import cv_engine
 from app.services.ws_manager import ws_manager
+from app.services.apriltag_service import apriltag_service, A4_W, A4_H
 from app.models import models
 from app.core.database import AsyncSessionLocal
 from sqlalchemy import select, func
-from datetime import datetime
 
 logger = logging.getLogger("app.camera_service")
 
@@ -24,6 +25,10 @@ class CameraService:
         self.camera_source = "0"  # Default webcam index
         self._thread: Optional[threading.Thread] = None
         self._monitor_thread: Optional[threading.Thread] = None
+        self._auto_thread: Optional[threading.Thread] = None
+        self._auto_session_id: Optional[str] = None
+        self._tag_stable_count = 0
+        self.is_auto_pipeline = False
         self.lock = threading.Lock()
         
         # Calibration state
@@ -35,22 +40,23 @@ class CameraService:
         self.calibration_method: Optional[str] = None
 
 
+    def set_active_session(self, session_id: str):
+        with self.lock:
+            self._auto_session_id = session_id
+
     def start_camera(self, source: str = "0") -> bool:
         with self.lock:
             if self.is_running:
-                # If already running with the same source, return True
                 if self.camera_source == source:
                     return True
                 self.stop_camera_unlocked()
 
-            # Check if source is integer (local camera index) or IP stream URL
             try:
                 src = int(source)
             except ValueError:
                 src = source
 
             if isinstance(src, int):
-                # Force DirectShow API on Windows first
                 if os.name == "nt":
                     logger.info(f"Attempting to open camera index {src} via DirectShow...")
                     self.cap = cv2.VideoCapture(src, cv2.CAP_DSHOW)
@@ -67,16 +73,17 @@ class CameraService:
                 self.cap = None
                 return False
 
-            # Test reading an initial frame to verify the device is not locked or a dummy camera
             ret, test_frame = self.cap.read()
             if not ret or test_frame is None:
                 logger.warning(f"Camera index {source} opened successfully but failed to return frames. The device might be locked by another app or is an inactive virtual camera.")
 
             self.camera_source = source
             self.is_running = True
-            # Spawn background thread to keep flushing frame buffer
+            self.is_auto_pipeline = True
             self._thread = threading.Thread(target=self._capture_loop, daemon=True)
             self._thread.start()
+            self._auto_thread = threading.Thread(target=self._auto_pipeline_loop, daemon=True)
+            self._auto_thread.start()
             logger.info(f"Camera stream started successfully: Source {source}")
             return True
 
@@ -85,12 +92,14 @@ class CameraService:
             self.stop_camera_unlocked()
 
     def stop_camera_unlocked(self):
+        self.is_auto_pipeline = False
         self.is_monitoring = False
         self.is_running = False
         if self.cap:
             self.cap.release()
             self.cap = None
         self.current_frame = None
+        self._tag_stable_count = 0
         logger.info("Camera stream stopped.")
 
     def _capture_loop(self):
@@ -111,6 +120,41 @@ class CameraService:
                 else:
                     time.sleep(0.01)
             time.sleep(0.01)
+
+    def _auto_pipeline_loop(self):
+        STABLE_REQUIRED = 3
+        CHECK_INTERVAL = 1.0
+        while self.is_auto_pipeline:
+            time.sleep(CHECK_INTERVAL)
+            if self.is_calibrated:
+                continue
+            session_id = None
+            with self.lock:
+                session_id = self._auto_session_id
+            if not session_id:
+                continue
+            with self.lock:
+                if self.current_frame is None:
+                    continue
+                frame = self.current_frame.copy()
+            try:
+                tag_count = apriltag_service.get_tag_count(frame)
+            except Exception:
+                continue
+            if tag_count >= 3:
+                self._tag_stable_count += 1
+            else:
+                self._tag_stable_count = 0
+                continue
+            if self._tag_stable_count < STABLE_REQUIRED:
+                continue
+            logger.info(f"Auto-pipeline: {tag_count} tags stable for {STABLE_REQUIRED} frames. Calibrating...")
+            success = self.calibrate_homography(session_id)
+            if not success:
+                logger.warning("Auto-pipeline: calibration failed, retrying...")
+                self._tag_stable_count = 0
+                continue
+            logger.info("Auto-pipeline: calibration succeeded. Ready for rounds.")
 
     def get_latest_frame_jpeg(self) -> Optional[bytes]:
         with self.lock:
@@ -250,15 +294,35 @@ class CameraService:
         return resized, False
 
     def calibrate_homography(self, session_id: str) -> bool:
-        """
-        Detects paper target borders in the current frame, computes the homography transform matrix,
-        and saves it. Does not capture the baseline image yet.
-        """
         with self.lock:
             if self.current_frame is None:
                 logger.error("No active camera frame to calibrate.")
                 return False
             frame_to_calibrate = self.current_frame.copy()
+
+        try:
+            warped, corners, tags = apriltag_service.detect_and_warp(frame_to_calibrate)
+            if warped is not None and len(tags) >= apriltag_service.min_tags:
+                tag_ids = [t["id"] for t in tags]
+                logger.info(f"AprilTag calibration: {len(tags)} tags detected (IDs: {tag_ids})")
+                rectified_target = cv2.resize(warped, (1000, 1000), interpolation=cv2.INTER_LANCZOS4)
+                dst_1k = np.array([[0, 0], [999, 0], [999, 999], [0, 999]], dtype=np.float32)
+                M = cv2.getPerspectiveTransform(corners, dst_1k)
+                baseline_name = f"baseline_{session_id}.jpg"
+                file_path = os.path.join(settings.UPLOAD_DIR, baseline_name)
+                cv2.imwrite(file_path, rectified_target, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
+                with self.lock:
+                    self.homography_matrix = M
+                    self.calibrated_baseline = rectified_target
+                    self.active_session_id = session_id
+                    self.is_calibrated = True
+                    self.calibration_method = "apriltag"
+                logger.info("Camera calibrated via AprilTag warp.")
+                return True
+            else:
+                logger.info(f"AprilTag calibration: only {len(tags)} tags found, falling back to contour detection.")
+        except Exception as e:
+            logger.warning(f"AprilTag calibration failed: {e}")
 
         pts = self._find_paper_contour(frame_to_calibrate)
         if pts is not None:
@@ -270,8 +334,6 @@ class CameraService:
                 diff = np.diff(pts, axis=1)
                 rect[1] = pts[np.argmin(diff)]
                 rect[3] = pts[np.argmax(diff)]
-                
-                # Use a 15% (150px) margin to keep target centered, fully visible and zoomed out slightly
                 margin = 150
                 dst = np.array([
                     [margin, margin],
@@ -279,15 +341,11 @@ class CameraService:
                     [999 - margin, 999 - margin],
                     [margin, 999 - margin]
                 ], dtype="float32")
-                
                 M = cv2.getPerspectiveTransform(rect, dst)
                 rectified_target = cv2.warpPerspective(frame_to_calibrate, M, (1000, 1000), flags=cv2.INTER_LANCZOS4)
-                
-                # Save baseline target to disk immediately
                 baseline_name = f"baseline_{session_id}.jpg"
                 file_path = os.path.join(settings.UPLOAD_DIR, baseline_name)
                 cv2.imwrite(file_path, rectified_target, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
-                
                 with self.lock:
                     self.homography_matrix = M
                     self.calibrated_baseline = rectified_target
@@ -299,7 +357,6 @@ class CameraService:
             except Exception as e:
                 logger.error(f"Failed to calibrate homography from detected paper borders: {e}")
 
-        # Fallback: Central crop homography
         try:
             h, w = frame_to_calibrate.shape[:2]
             crop_size = min(h, w)
@@ -318,12 +375,9 @@ class CameraService:
             ], dtype="float32")
             M = cv2.getPerspectiveTransform(rect, dst)
             rectified_target = cv2.warpPerspective(frame_to_calibrate, M, (1000, 1000), flags=cv2.INTER_LANCZOS4)
-            
-            # Save baseline target to disk immediately
             baseline_name = f"baseline_{session_id}.jpg"
             file_path = os.path.join(settings.UPLOAD_DIR, baseline_name)
             cv2.imwrite(file_path, rectified_target, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
-            
             with self.lock:
                 self.homography_matrix = M
                 self.calibrated_baseline = rectified_target
@@ -337,10 +391,6 @@ class CameraService:
             return False
 
     def capture_before_fire(self, session_id: str) -> Optional[np.ndarray]:
-        """
-        Snaps the current frame, warps it using the pre-calibrated homography matrix,
-        and saves it as the baseline reference image (before firing).
-        """
         with self.lock:
             if self.current_frame is None:
                 logger.error("No active camera frame to capture before fire.")
@@ -353,26 +403,64 @@ class CameraService:
             return None
 
         rectified = cv2.warpPerspective(frame, M, (1000, 1000), flags=cv2.INTER_LANCZOS4)
-        
-        # Save to disk
         baseline_name = f"baseline_{session_id}.jpg"
         file_path = os.path.join(settings.UPLOAD_DIR, baseline_name)
         cv2.imwrite(file_path, rectified, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
-        
         with self.lock:
             self.calibrated_baseline = rectified
             self.active_session_id = session_id
-            
         logger.info(f"Captured reference baseline target for session {session_id}")
         return rectified
 
+    def start_round(self, session_id: str) -> Optional[str]:
+        if not self.calibrate_homography(session_id):
+            logger.warning("start_round: recalibration failed, using existing homography.")
+            if self.homography_matrix is None:
+                logger.error("start_round: no homography available.")
+                return None
+        baseline = self.capture_before_fire(session_id)
+        if baseline is None:
+            logger.error("start_round: baseline capture failed.")
+            return None
+        baseline_name = f"baseline_{session_id}.jpg"
+        file_path = os.path.join(settings.UPLOAD_DIR, baseline_name)
+        self.start_monitoring(session_id)
+        logger.info(f"Round started for session {session_id} — live monitoring active.")
+        return file_path
+
+    def end_round(self, session_id: str) -> Tuple[Optional[str], Optional[str]]:
+        self.stop_monitoring()
+        logger.info("Live monitoring stopped for end-of-round capture.")
+        with self.lock:
+            if self.current_frame is None:
+                logger.error("No active camera frame to end round.")
+                return None, None
+        M = None
+        with self.lock:
+            M = self.homography_matrix
+        if M is None:
+            logger.error("Cannot end round: Homography not calibrated.")
+            return None, None
+        with self.lock:
+            frame = self.current_frame.copy()
+        rectified = cv2.warpPerspective(frame, M, (1000, 1000), flags=cv2.INTER_LANCZOS4)
+        timestamp_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S_%f")
+        file_name = f"capture_round_{session_id}_{timestamp_str}.jpg"
+        file_path = os.path.join(settings.UPLOAD_DIR, file_name)
+        cv2.imwrite(file_path, rectified, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
+        return file_path, f"/static/uploads/{file_name}?t={int(time.time())}"
+
     def rectify_frame(self, img: np.ndarray) -> np.ndarray:
-        """Warps the frame using the stored homography matrix, with a dynamic fallback."""
+        try:
+            warped, corners, tags = apriltag_service.detect_and_warp(img)
+            if warped is not None and len(tags) >= 3:
+                return cv2.resize(warped, (1000, 1000), interpolation=cv2.INTER_LANCZOS4)
+        except Exception as e:
+            logger.warning(f"AprilTag rectification failed: {e}")
         with self.lock:
             M = self.homography_matrix
         if M is not None:
             return cv2.warpPerspective(img, M, (1000, 1000), flags=cv2.INTER_LANCZOS4)
-        # Fallback to dynamic paper detection if homography is not yet locked
         warped, _ = self.rectify_target_paper(img)
         return warped
 

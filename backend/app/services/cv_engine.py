@@ -205,4 +205,66 @@ class CVEngine:
 
         return new_holes
 
+    def detect_all_holes(
+        self,
+        baseline_path: str,
+        current_path: str,
+    ) -> List[Dict[str, Any]]:
+        baseline_img = cv2.imread(baseline_path)
+        current_img = cv2.imread(current_path)
+        if baseline_img is None or current_img is None:
+            raise ValueError("Failed to load baseline or current image from disk.")
+        gray_base = cv2.cvtColor(baseline_img, cv2.COLOR_BGR2GRAY)
+        gray_curr = cv2.cvtColor(current_img, cv2.COLOR_BGR2GRAY)
+        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+        enhanced_base = clahe.apply(gray_base)
+        enhanced_curr = clahe.apply(gray_curr)
+        blur_base = cv2.GaussianBlur(enhanced_base, (3, 3), 0)
+        blur_curr = cv2.GaussianBlur(enhanced_curr, (3, 3), 0)
+        diff = cv2.absdiff(blur_base, blur_curr)
+        _, thresh = cv2.threshold(diff, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        _, thresh_fixed = cv2.threshold(diff, 20, 255, cv2.THRESH_BINARY)
+        combined = cv2.bitwise_or(thresh, thresh_fixed)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        cleaned = cv2.morphologyEx(combined, cv2.MORPH_OPEN, kernel, iterations=1)
+        cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel, iterations=1)
+        contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        results = []
+        for c in contours:
+            area = cv2.contourArea(c)
+            if area < 3.0 or area > 8000.0:
+                continue
+            perimeter = cv2.arcLength(c, True)
+            if perimeter == 0:
+                continue
+            circularity = (4.0 * np.pi * area) / (perimeter ** 2)
+            hull = cv2.convexHull(c)
+            hull_area = cv2.contourArea(hull)
+            solidity = area / hull_area if hull_area > 0 else 0
+            x, y, w_b, h_b = cv2.boundingRect(c)
+            aspect_ratio = float(w_b) / h_b
+            if not (0.3 <= aspect_ratio <= 3.0):
+                continue
+            M = cv2.moments(c)
+            if M["m00"] == 0:
+                continue
+            cX = M["m10"] / M["m00"]
+            cY = M["m01"] / M["m00"]
+            equiv_diameter = np.sqrt(4.0 * area / np.pi)
+            score = (circularity + solidity) / 2.0
+            confidence = float(min(max(score, 0.0), 1.0))
+            raw_contour_pts = [pt[0].tolist() for pt in c]
+            results.append({
+                "x_raw": float(cX),
+                "y_raw": float(cY),
+                "diameter_px": float(equiv_diameter),
+                "confidence": confidence,
+                "area": float(area),
+                "circularity": float(circularity),
+                "solidity": float(solidity),
+                "aspect_ratio": float(aspect_ratio),
+                "raw_contour": raw_contour_pts
+            })
+        return results
+
 cv_engine = CVEngine()

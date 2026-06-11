@@ -418,10 +418,12 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
 # --- Camera Integration Endpoints ---
 
 @app.post(f"{settings.API_V1_STR}/camera/start")
-async def start_camera(source: str = "0"):
+async def start_camera(source: str = "0", session_id: Optional[str] = None):
     success = camera_service.start_camera(source)
     if not success:
         raise HTTPException(status_code=400, detail=f"Failed to connect to camera source: {source}")
+    if session_id:
+        camera_service.set_active_session(session_id)
     return {"success": True}
 
 @app.post(f"{settings.API_V1_STR}/camera/stop")
@@ -540,6 +542,119 @@ async def capture_before_fire(session_id: str, db: AsyncSession = Depends(get_db
         "success": True,
         "method": camera_service.calibration_method,
         "file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"
+    }
+
+@app.post(f"{settings.API_V1_STR}/camera/start-round")
+async def start_round(session_id: str, db: AsyncSession = Depends(get_db)):
+    if not camera_service.is_calibrated or camera_service.active_session_id != session_id:
+        raise HTTPException(status_code=400, detail="Camera not calibrated. Wait for auto-calibration.")
+    file_path = camera_service.start_round(session_id)
+    if file_path is None:
+        raise HTTPException(status_code=400, detail="Failed to capture round baseline.")
+    await db.execute(
+        models.Shot.__table__.delete().where(models.Shot.session_id == session_id)
+    )
+    await db.commit()
+    await ws_manager.broadcast_to_session(session_id, {
+        "event": "ROUND_STARTED",
+        "data": {"file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"}
+    })
+    return {
+        "success": True,
+        "file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"
+    }
+
+@app.post(f"{settings.API_V1_STR}/camera/end-round", response_model=schemas.DetectionPipelineResponse)
+async def end_round(session_id: str, db: AsyncSession = Depends(get_db)):
+    if not camera_service.is_running or camera_service.current_frame is None:
+        raise HTTPException(status_code=400, detail="Camera is not running or no frame captured.")
+    if not camera_service.is_calibrated or camera_service.active_session_id != session_id:
+        raise HTTPException(status_code=400, detail="Camera has not been calibrated for this session.")
+    cap_path, cap_url = camera_service.end_round(session_id)
+    if cap_path is None:
+        raise HTTPException(status_code=400, detail="Failed to capture end-of-round frame.")
+    capture_image = models.Image(
+        session_id=session_id,
+        image_type="capture",
+        file_path=cap_path,
+        metadata_json={"type": "round_end"}
+    )
+    db.add(capture_image)
+    await db.flush()
+    baseline_res = await db.execute(
+        select(models.Image)
+        .where(models.Image.session_id == session_id)
+        .where(models.Image.image_type == "baseline")
+    )
+    baseline_image = baseline_res.scalars().first()
+    if not baseline_image:
+        raise HTTPException(status_code=400, detail="No baseline target found.")
+    baseline_path = baseline_image.file_path
+    if baseline_path.startswith("/static/uploads/") or baseline_path.startswith("static/uploads/"):
+        filename = os.path.basename(baseline_path)
+        baseline_path = os.path.join(settings.UPLOAD_DIR, filename)
+        baseline_image.file_path = baseline_path
+    new_holes = cv_engine.detect_holes(
+        baseline_path=baseline_path,
+        current_path=cap_path,
+        existing_shots=[],
+        align=False,
+    )
+    response_shots = []
+    shot_counter = 0
+    for hole in new_holes:
+        shot_counter += 1
+        new_shot = models.Shot(
+            session_id=session_id,
+            image_id=capture_image.id,
+            shot_number=shot_counter,
+            x_raw=hole["x_raw"],
+            y_raw=hole["y_raw"],
+            diameter_px=hole["diameter_px"],
+            confidence=hole["confidence"],
+            is_valid=True
+        )
+        db.add(new_shot)
+        await db.flush()
+        new_det = models.Detection(
+            shot_id=new_shot.id,
+            area=hole["area"],
+            circularity=hole["circularity"],
+            solidity=hole["solidity"],
+            aspect_ratio=hole["aspect_ratio"],
+            raw_contour=hole["raw_contour"]
+        )
+        db.add(new_det)
+        shot_data = schemas.ShotResponse(
+            id=new_shot.id,
+            session_id=new_shot.session_id,
+            image_id=new_shot.image_id,
+            shot_number=new_shot.shot_number,
+            x_raw=new_shot.x_raw,
+            y_raw=new_shot.y_raw,
+            diameter_px=new_shot.diameter_px,
+            confidence=new_shot.confidence,
+            is_valid=new_shot.is_valid,
+            created_at=new_shot.created_at,
+            detection=schemas.DetectionResponse(
+                id=new_det.id,
+                area=new_det.area,
+                circularity=new_det.circularity,
+                solidity=new_det.solidity,
+                aspect_ratio=new_det.aspect_ratio,
+                raw_contour=new_det.raw_contour
+            )
+        )
+        response_shots.append(shot_data)
+        await ws_manager.broadcast_to_session(session_id, {
+            "event": "SHOT_DETECTED",
+            "data": shot_data.dict()
+        })
+    await db.commit()
+    return {
+        "shots_detected": response_shots,
+        "new_shots_count": len(response_shots),
+        "current_frame_url": cap_url
     }
 
 @app.post(f"{settings.API_V1_STR}/camera/monitoring/start")

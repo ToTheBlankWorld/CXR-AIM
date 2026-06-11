@@ -22,10 +22,13 @@ __pycache__/
 # Databases
 *.db
 *.sqlite3
+!backend/data/*.db
 
 # Uploads and temporary target images
 backend/uploads/*
 !backend/uploads/.gitkeep
+backend/data/*
+!backend/data/.gitkeep
 uploads/*
 
 # OS files
