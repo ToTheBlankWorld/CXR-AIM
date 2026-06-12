@@ -16,10 +16,12 @@ processes = []
 def run_log_reader(process, prefix, color):
     """Reads stdout of a subprocess and prints it with a colored prefix."""
     try:
+        out_enc = sys.stdout.encoding or "utf-8"
         for line in iter(process.stdout.readline, ''):
             if not line:
                 break
-            print(f"{color}{prefix}{COLOR_RESET} {line.strip()}", flush=True)
+            safe_line = line.strip().encode(out_enc, errors='replace').decode(out_enc)
+            print(f"{color}{prefix}{COLOR_RESET} {safe_line}", flush=True)
     except Exception as e:
         print(f"{COLOR_SYSTEM}[LAUNCHER-ERROR] Error reading output from {prefix}: {e}{COLOR_RESET}", flush=True)
 
@@ -72,6 +74,7 @@ def start_backend(python_exe):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
         bufsize=1
     )
     processes.append(proc)
@@ -92,6 +95,7 @@ def start_frontend():
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
         bufsize=1
     )
     processes.append(proc)

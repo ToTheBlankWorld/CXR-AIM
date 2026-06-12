@@ -19,14 +19,18 @@ export default function DashboardPage() {
     setStatistics,
     setBaselineUrl,
     baselineUrl,
-    setCurrentFrameUrl
+    setCurrentFrameUrl,
+    differenceUrl,
+    setDifferenceUrl,
+    activeModel,
+    setActiveModel
   } = useStore();
 
   const [newSessionName, setNewSessionName] = useState("");
   const [newSessionDesc, setNewSessionDesc] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
   
-  const [isUploadingBaseline, setIsUploadingBaseline] = useState(false);
+
   const [isDetecting, setIsDetecting] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   
@@ -37,6 +41,14 @@ export default function DashboardPage() {
   const [isCalibrating, setIsCalibrating] = useState(false);
   const [zoomFactor, setZoomFactor] = useState(1.0);
   const [isCapturingBeforeFire, setIsCapturingBeforeFire] = useState(false);
+
+  // AI Model & Training states
+  const [trainingRuns, setTrainingRuns] = useState<any[]>([]);
+  const [trainEpochs, setTrainEpochs] = useState(5);
+  const [trainBatch, setTrainBatch] = useState(8);
+  const [trainImgSize, setTrainImgSize] = useState(640);
+  const [isSubmittingTrain, setIsSubmittingTrain] = useState(false);
+  const [datasetStats, setDatasetStats] = useState<any>(null);
 
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -160,11 +172,17 @@ export default function DashboardPage() {
           } else if (payload.event === "BASELINE_UPLOADED") {
             setBaselineUrl(payload.data.file_path);
             setCurrentFrameUrl(null);
+            setDifferenceUrl(null);
             if (payload.data.method === "fallback") {
               addLog("⚠️ LIVE TELEMETRY: Baseline updated via fallback center-crop (corners not detected).");
             } else {
               addLog("LIVE TELEMETRY: Baseline target calibration completed successfully.");
             }
+          } else if (payload.event === "CURRENT_IMAGE_UPDATED") {
+            setBaselineUrl(payload.data.baseline_url);
+            setCurrentFrameUrl(payload.data.current_url);
+            setDifferenceUrl(payload.data.difference_url);
+            addLog("LIVE TELEMETRY: Updated baseline, current, and difference images.");
           } else if (payload.event === "SHOTS_CLEARED") {
             setShots([]);
             setStatistics({
@@ -250,84 +268,7 @@ export default function DashboardPage() {
     }
   };
 
-  // 5. API Event: Upload Baseline Image
-  const handleBaselineUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0 || !activeSession) return;
 
-    const file = files[0];
-    const formData = new FormData();
-    formData.append("file", file);
-
-    setIsUploadingBaseline(true);
-    addLog(`Uploading baseline target frame: "${file.name}"...`);
-
-    try {
-      const res = await fetch(`http://localhost:8000/api/v1/sessions/${activeSession.id}/baseline`, {
-        method: "POST",
-        body: formData
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        // Extract static path
-        setBaselineUrl(data.file_path);
-        addLog("Baseline target registered successfully.");
-      } else {
-        addLog("Failed to register baseline target image.");
-      }
-    } catch (err) {
-      addLog("Error uploading baseline.");
-      console.error(err);
-    } finally {
-      setIsUploadingBaseline(false);
-    }
-  };
-
-  // 6. API Event: Trigger Detection Frame
-  const handleDetectUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0 || !activeSession) return;
-    if (!baselineUrl) {
-      alert("Please upload a baseline target image before analyzing shooting frames.");
-      return;
-    }
-
-    const file = files[0];
-    const formData = new FormData();
-    formData.append("file", file);
-
-    setIsDetecting(true);
-    addLog(`Ingesting capture frame: "${file.name}"...`);
-
-    try {
-      const res = await fetch(`http://localhost:8000/api/v1/sessions/${activeSession.id}/detect`, {
-        method: "POST",
-        body: formData
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        addLog(`Analysis complete. Found ${data.new_shots_count} new bullet holes in frame.`);
-        if (data.shots_detected && data.shots_detected.length > 0) {
-          data.shots_detected.forEach((shot: Shot) => {
-            addShot(shot);
-          });
-        }
-        if (data.current_frame_url) {
-          setCurrentFrameUrl(data.current_frame_url);
-        }
-      } else {
-        const errorData = await res.json();
-        addLog(`Error during CV detection: ${errorData.detail || "Server error"}`);
-      }
-    } catch (err) {
-      addLog("Error running target detection pipeline.");
-      console.error(err);
-    } finally {
-      setIsDetecting(false);
-    }
-  };
 
   // 7. API Event: Camera Controls
   const toggleCamera = async () => {
@@ -335,10 +276,9 @@ export default function DashboardPage() {
     if (isCameraActive) {
       try {
         addLog("Disconnecting camera source...");
-        const res = await fetch("http://localhost:8000/api/v1/camera/stop", { method: "POST" });
+        const res = await fetch("http://localhost:8000/api/v1/camera/disconnect", { method: "POST" });
         if (res.ok) {
           setIsCameraActive(false);
-          setIsMonitoringActive(false);
           addLog("Camera disconnected.");
         }
       } catch (err) {
@@ -347,7 +287,7 @@ export default function DashboardPage() {
     } else {
       try {
         addLog(`Connecting camera source: "${cameraSource}"...`);
-        const res = await fetch(`http://localhost:8000/api/v1/camera/start?source=${encodeURIComponent(cameraSource)}`, { method: "POST" });
+        const res = await fetch(`http://localhost:8000/api/v1/camera/connect?source=${encodeURIComponent(cameraSource)}&session_id=${activeSession.id}`, { method: "POST" });
         if (res.ok) {
           setIsCameraActive(true);
           addLog("Camera connected. Live feed active on preview panel.");
@@ -360,46 +300,21 @@ export default function DashboardPage() {
     }
   };
 
-  const handleCalibrate = async () => {
-    if (!activeSession || !isCameraActive) return;
-    setIsCalibrating(true);
-    addLog("Analyzing frame for rectangular paper target. Calibrating homography...");
-    try {
-      const res = await fetch(`http://localhost:8000/api/v1/camera/calibrate?session_id=${activeSession.id}`, { method: "POST" });
-      if (res.ok) {
-        const data = await res.json();
-        setBaselineUrl(data.file_path);
-        setCurrentFrameUrl(null);
-        if (data.method === "fallback") {
-          addLog("⚠️ Calibration completed using fallback center-crop. (Paper corners not detected. Check lighting/contrast).");
-        } else {
-          addLog("Target calibration completed. Perspective rectified to 1000x1000 pixels.");
-        }
-      } else {
-        const errorData = await res.json();
-        addLog(`Calibration failed: ${errorData.detail || "Paper borders not detected"}`);
-      }
-    } catch (err) {
-      addLog("Error executing target calibration.");
-    } finally {
-      setIsCalibrating(false);
-    }
-  };
-
   const handleBeforeFire = async () => {
     if (!activeSession || !isCameraActive) return;
     setIsCapturingBeforeFire(true);
-    addLog("Capturing pristine baseline target frame (before fire)...");
+    addLog("Capturing baseline target frame (Before Fire)...");
     try {
-      const res = await fetch(`http://localhost:8000/api/v1/camera/before_fire?session_id=${activeSession.id}`, { method: "POST" });
+      const res = await fetch(`http://localhost:8000/api/v1/capture/before-fire?session_id=${activeSession.id}`, { method: "POST" });
       if (res.ok) {
         const data = await res.json();
         setBaselineUrl(data.file_path);
         setCurrentFrameUrl(null);
+        setDifferenceUrl(null);
         if (data.method === "fallback") {
-          addLog("📷 Pristine baseline target frame captured via fallback center-crop.");
+          addLog("⚠️ Baseline target frame captured via fallback center-crop.");
         } else {
-          addLog("📷 Pristine baseline target frame captured and registered (perspective rectified).");
+          addLog("📷 Baseline target frame captured and registered (perspective rectified).");
         }
       } else {
         const errorData = await res.json();
@@ -412,63 +327,23 @@ export default function DashboardPage() {
     }
   };
 
-  const toggleMonitoring = async () => {
-    if (!activeSession || !isCameraActive || !baselineUrl) return;
-    if (isMonitoringActive) {
-      try {
-        addLog("Deactivating live target monitoring...");
-        const res = await fetch("http://localhost:8000/api/v1/camera/monitoring/stop", { method: "POST" });
-        if (res.ok) {
-          setIsMonitoringActive(false);
-          addLog("Target auto-scan paused.");
-        }
-      } catch (err) {
-        addLog("Failed to stop monitoring.");
-      }
-    } else {
-      try {
-        addLog("Activating live bullet impact auto-scan (1.0s poll)...");
-        const res = await fetch(`http://localhost:8000/api/v1/camera/monitoring/start?session_id=${activeSession.id}`, { method: "POST" });
-        if (res.ok) {
-          setIsMonitoringActive(true);
-          addLog("Auto-monitoring active. Fire shots at target to log detections.");
-        } else {
-          const errData = await res.json();
-          addLog(`Monitoring active failed: ${errData.detail}`);
-        }
-      } catch (err) {
-        addLog("Error starting monitoring.");
-      }
-    }
-  };
-
-  const handleZoomChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = parseFloat(e.target.value);
-    setZoomFactor(val);
-    try {
-      await fetch(`http://localhost:8000/api/v1/camera/zoom?factor=${val}`, { method: "POST" });
-    } catch (err) {
-      console.error("Failed to update camera zoom:", err);
-    }
-  };
-
-  const handleFire = async () => {
+  const handleAfterFire = async () => {
     if (!activeSession || !isCameraActive || !baselineUrl) return;
     setIsDetecting(true);
-    addLog("FIRED! Capturing camera frame and analyzing bullet hole impacts...");
+    addLog("FIRED! Capturing camera frame and analyzing bullet hole impacts (After Fire)...");
     try {
-      const res = await fetch(`http://localhost:8000/api/v1/camera/fire?session_id=${activeSession.id}`, { method: "POST" });
+      const res = await fetch(`http://localhost:8000/api/v1/capture/after-fire?session_id=${activeSession.id}`, { method: "POST" });
       if (res.ok) {
         const data = await res.json();
-        addLog(`Analysis complete. Found ${data.new_shots_count} new bullet holes in frame.`);
+        addLog(`Analysis complete. Found ${data.new_shots_count} new bullet holes.`);
         if (data.shots_detected && data.shots_detected.length > 0) {
           data.shots_detected.forEach((shot: Shot) => {
             addShot(shot);
           });
         }
-        if (data.current_frame_url) {
-          setCurrentFrameUrl(data.current_frame_url);
-        }
+        if (data.baseline_url) setBaselineUrl(data.baseline_url);
+        if (data.current_url) setCurrentFrameUrl(data.current_url);
+        if (data.difference_url) setDifferenceUrl(data.difference_url);
       } else {
         const errorData = await res.json();
         addLog(`Analysis failed: ${errorData.detail || "Server error"}`);
@@ -478,6 +353,64 @@ export default function DashboardPage() {
       console.error(err);
     } finally {
       setIsDetecting(false);
+    }
+  };
+
+  // Fetch model and training telemetry data
+  const fetchModelData = async () => {
+    try {
+      const activeRes = await fetch("http://localhost:8000/api/v1/models/active");
+      if (activeRes.ok) {
+        const data = await activeRes.json();
+        setActiveModel(data);
+      }
+      const runsRes = await fetch("http://localhost:8000/api/v1/training/runs");
+      if (runsRes.ok) {
+        const data = await runsRes.json();
+        setTrainingRuns(data);
+      }
+      const statsRes = await fetch("http://localhost:8000/api/v1/training/dataset-stats");
+      if (statsRes.ok) {
+        const data = await statsRes.json();
+        setDatasetStats(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch model telemetry:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchModelData();
+    const interval = setInterval(fetchModelData, 4000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleLaunchTraining = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmittingTrain(true);
+    addLog(`Initiating YOLOv8s background training run (epochs=${trainEpochs}, batch=${trainBatch}, imgsz=${trainImgSize})...`);
+    try {
+      const res = await fetch("http://localhost:8000/api/v1/train", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          epochs: trainEpochs,
+          batch_size: trainBatch,
+          img_size: trainImgSize
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        addLog(`Training run spawned successfully! Job ID: ${data.id.slice(0, 8)}`);
+        fetchModelData();
+      } else {
+        addLog("Failed to spawn training run. Ensure backend is running and healthy.");
+      }
+    } catch (err) {
+      addLog("Error starting training run.");
+      console.error(err);
+    } finally {
+      setIsSubmittingTrain(false);
     }
   };
 
@@ -522,11 +455,11 @@ export default function DashboardPage() {
         <div className="xl:col-span-5 flex flex-col gap-6">
           <LiveTargetView />
 
-          {/* Session Controller Panel (Camera Streaming & Calibration) */}
+          {/* Live Camera Section */}
           <div className="glass-panel p-6">
             <div className="flex items-center gap-2 mb-4">
               <Play className="w-5 h-5 text-neon" />
-              <h3 className="text-sm font-bold font-mono tracking-wider uppercase">Live Camera Integration</h3>
+              <h3 className="text-sm font-bold font-mono tracking-wider uppercase">Live Camera Section</h3>
             </div>
 
             {!activeSession ? (
@@ -558,72 +491,27 @@ export default function DashboardPage() {
                         : "bg-white/5 border border-white/10 hover:bg-white/10 text-gray-300 hover:text-white"
                     }`}
                   >
-                    {isCameraActive ? "DISCONNECT" : "CONNECT"}
+                    {isCameraActive ? "DISCONNECT" : "CONNECT CAMERA"}
                   </button>
                 </div>
 
-                {/* Video Preview Feed & Zoom Slider */}
+                {/* Video Preview Feed */}
                 {isCameraActive && (
-                  <div className="space-y-3">
-                    <div className="relative border border-white/10 rounded-lg overflow-hidden bg-black flex items-center justify-center aspect-video">
-                      <img
-                        src="http://localhost:8000/api/v1/camera/stream"
-                        alt="Camera Video Stream Feed"
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/60 rounded text-[9px] font-mono text-neon border border-neon/20 animate-pulse">
-                        LIVE FEED
-                      </div>
-                    </div>
-
-                    {/* Digital Zoom Slider */}
-                    <div className="space-y-1.5 p-3 bg-white/2 border border-white/5 rounded-lg">
-                      <div className="flex justify-between text-[10px] font-mono text-gray-400">
-                        <span>DIGITAL FEED ZOOM:</span>
-                        <span className="text-neon font-bold">{zoomFactor.toFixed(1)}x</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="1.0"
-                        max="3.0"
-                        step="0.1"
-                        value={zoomFactor}
-                        onChange={handleZoomChange}
-                        className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-neon focus:outline-none"
-                        style={{
-                          accentColor: "#10b981"
-                        }}
-                      />
+                  <div className="relative border border-white/10 rounded-lg overflow-hidden bg-black flex items-center justify-center aspect-video">
+                    <img
+                      src="http://localhost:8000/api/v1/camera/stream"
+                      alt="Camera Video Stream Feed"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/60 rounded text-[9px] font-mono text-neon border border-neon/20 animate-pulse">
+                      LIVE FEED
                     </div>
                   </div>
                 )}
 
                 {/* Calibration & Monitoring Actions */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                <div className="grid grid-cols-2 gap-4 pt-2">
                   
-                  {/* Calibrate target on wall */}
-                  <button
-                    onClick={handleCalibrate}
-                    disabled={!isCameraActive || isCalibrating}
-                    className={`flex flex-col justify-between items-start text-left p-4 rounded-lg border transition h-32 ${
-                      !isCameraActive
-                        ? "opacity-45 border-white/5 bg-white/2 cursor-not-allowed"
-                        : "border-white/10 bg-white/2 hover:bg-white/3 text-white"
-                    }`}
-                  >
-                    <div className="mb-2">
-                      <h4 className="text-xs font-bold font-mono uppercase tracking-wider mb-1">
-                        1. Calibrate Target
-                      </h4>
-                      <p className="text-[9px] text-gray-500 leading-tight">
-                        Place target sheet on the wall, then auto-detect corners and lock perspective homography mapping.
-                      </p>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-white/5 border border-white/10 rounded">
-                      {isCalibrating ? "ANALYZING..." : "CALIBRATE"}
-                    </span>
-                  </button>
-
                   {/* Capture Before Fire (Reference image) */}
                   <button
                     onClick={handleBeforeFire}
@@ -636,10 +524,10 @@ export default function DashboardPage() {
                   >
                     <div className="mb-2">
                       <h4 className="text-xs font-bold font-mono uppercase tracking-wider mb-1 text-blue-400">
-                        2. Before Fire
+                        Before Fire
                       </h4>
                       <p className="text-[9px] text-gray-500 leading-tight">
-                        Click before firing shots. Takes a pristine snapshot to serve as the reference for differencing.
+                        Capture pristine reference target baseline image before shooting.
                       </p>
                     </div>
                     <span className="text-[10px] font-mono font-bold px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded">
@@ -647,9 +535,9 @@ export default function DashboardPage() {
                     </span>
                   </button>
  
-                  {/* Fired snapshot trigger */}
+                  {/* Capture After Fire */}
                   <button
-                    onClick={handleFire}
+                    onClick={handleAfterFire}
                     disabled={!isCameraActive || !baselineUrl || isDetecting}
                     className={`flex flex-col justify-between items-start text-left p-4 rounded-lg border transition h-32 ${
                       !isCameraActive || !baselineUrl
@@ -659,46 +547,190 @@ export default function DashboardPage() {
                   >
                     <div className="mb-2">
                       <h4 className="text-xs font-bold font-mono uppercase tracking-wider mb-1 text-red-400">
-                        3. Trigger Fired
+                        After Fire
                       </h4>
                       <p className="text-[9px] text-gray-500 leading-tight">
-                        Click after firing a shot. Snaps the live camera feed and compares it against the "Before Fire" baseline.
+                        Capture post-fire target, compute differences, and extract bullet holes.
                       </p>
                     </div>
                     <span className="text-[10px] font-mono font-bold px-3 py-1 bg-red-600 hover:bg-red-500 text-white rounded">
-                      {isDetecting ? "ANALYZING IMPACT..." : "🔥 TRIGGER FIRED"}
+                      {isDetecting ? "ANALYZING..." : "🔥 AFTER FIRE"}
                     </span>
                   </button>
  
                 </div>
 
-                {/* Manual file upload fallback */}
-                <div className="border-t border-white/5 pt-3 mt-3 flex justify-between items-center text-[10px] font-mono text-gray-500">
-                  <span>MANUAL FILE UPLOADS:</span>
-                  <label className="text-neon hover:underline cursor-pointer">
-                    UPLOAD BASE
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleBaselineUpload}
-                      className="hidden"
-                    />
-                  </label>
-                  <span>|</span>
-                  <label className={`text-neon hover:underline cursor-pointer ${!baselineUrl ? "pointer-events-none opacity-40" : ""}`}>
-                    ANALYZE FILE
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleDetectUpload}
-                      className="hidden"
-                      disabled={!baselineUrl}
-                    />
-                  </label>
-                </div>
-
               </div>
             )}
+          </div>
+
+          {/* YOLOv8 AI Model Control & Training Panel */}
+          <div className="glass-panel p-6">
+            <div className="flex items-center gap-2 mb-4">
+              <Terminal className="w-5 h-5 text-neon" />
+              <h3 className="text-sm font-bold font-mono tracking-wider uppercase">YOLOv8 AI Verification Layer</h3>
+            </div>
+
+            {/* Dataset Statistics */}
+            <div className="bg-white/2 border border-white/5 rounded-lg p-4 mb-4 space-y-3">
+              <div className="text-[10px] font-mono font-bold text-gray-400 uppercase tracking-wider pb-1.5 border-b border-white/5 flex justify-between items-center">
+                <span>Dataset Statistics</span>
+                <span className="text-[8px] text-neon font-bold tracking-normal bg-neon/15 px-1.5 py-0.5 rounded leading-none">AUTO_SYNC</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
+                <div>
+                  <span className="text-gray-500">RAW IMAGES:</span>
+                  <span className="text-white font-bold ml-1.5">{datasetStats?.total_raw_images ?? 0}</span>
+                </div>
+                <div>
+                  <span className="text-gray-500">VALIDATED:</span>
+                  <span className="text-white font-bold ml-1.5">{datasetStats?.total_valid_images ?? 0}</span>
+                </div>
+              </div>
+              <div className="text-[9px] font-mono bg-[#030712] p-2 border border-white/5 rounded space-y-1.5">
+                <div className="flex justify-between text-gray-400">
+                  <span>PARTITION SPLIT:</span>
+                  <span className="text-white font-bold">
+                    train: {datasetStats?.split_counts?.train ?? 0} | val: {datasetStats?.split_counts?.val ?? 0} | test: {datasetStats?.split_counts?.test ?? 0}
+                  </span>
+                </div>
+                <div className="flex justify-between text-gray-400">
+                  <span>HOLE ANNOTATIONS:</span>
+                  <span className="text-emerald-400 font-bold">{datasetStats?.class_counts?.hole ?? datasetStats?.class_counts?.bullet_hole ?? 0}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Active Model Status Sub-card */}
+            <div className="bg-white/2 border border-white/5 rounded-lg p-4 mb-4 space-y-2">
+              <div className="flex justify-between items-center text-xs font-mono">
+                <span className="text-gray-400">ACTIVE MODEL:</span>
+                {activeModel ? (
+                  <span className="text-emerald-400 font-bold px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 rounded text-[10px]">
+                    {activeModel.version_str}
+                  </span>
+                ) : (
+                  <span className="text-amber-500 font-bold px-2 py-0.5 bg-amber-500/10 border border-amber-500/20 rounded text-[10px]">
+                    yolov8s.pt (Default)
+                  </span>
+                )}
+              </div>
+
+              {activeModel ? (
+                <div className="grid grid-cols-4 gap-2 pt-2 border-t border-white/5 text-center">
+                  <div className="space-y-0.5">
+                    <div className="text-[9px] font-mono text-gray-500">PRECISION</div>
+                    <div className="text-xs font-bold font-mono text-white">{(activeModel.precision * 100).toFixed(1)}%</div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-[9px] font-mono text-gray-500">RECALL</div>
+                    <div className="text-xs font-bold font-mono text-white">{(activeModel.recall * 100).toFixed(1)}%</div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-[9px] font-mono text-gray-500">mAP50</div>
+                    <div className="text-xs font-bold font-mono text-white">{(activeModel.map50 * 100).toFixed(1)}%</div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="text-[9px] font-mono text-gray-500">mAP50-95</div>
+                    <div className="text-xs font-bold font-mono text-white">{(activeModel.map50_95 * 100).toFixed(1)}%</div>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[10px] text-gray-500 font-mono italic pt-1 text-center">
+                  Calibration/verification is currently using pre-trained weights.
+                </div>
+              )}
+            </div>
+
+            {/* Launch Training Form */}
+            <form onSubmit={handleLaunchTraining} className="space-y-4">
+              <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-1">
+                  <label className="text-[9px] font-mono uppercase text-gray-500">Epochs</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="300"
+                    value={trainEpochs}
+                    onChange={(e) => setTrainEpochs(parseInt(e.target.value) || 5)}
+                    className="w-full bg-[#030712] border border-white/10 rounded px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-neon"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[9px] font-mono uppercase text-gray-500">Batch Size</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="64"
+                    value={trainBatch}
+                    onChange={(e) => setTrainBatch(parseInt(e.target.value) || 8)}
+                    className="w-full bg-[#030712] border border-white/10 rounded px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-neon"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[9px] font-mono uppercase text-gray-500">Img Size</label>
+                  <input
+                    type="number"
+                    min="128"
+                    max="1280"
+                    step="32"
+                    value={trainImgSize}
+                    onChange={(e) => setTrainImgSize(parseInt(e.target.value) || 640)}
+                    className="w-full bg-[#030712] border border-white/10 rounded px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-neon"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmittingTrain}
+                className="w-full py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-mono font-bold rounded border border-cyan-500/20 active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                {isSubmittingTrain ? "LAUNCHING..." : "LAUNCH YOLOv8s TRAINING RUN"}
+              </button>
+            </form>
+
+            {/* Historical Training Runs */}
+            <div className="mt-5 pt-4 border-t border-white/5 space-y-2">
+              <h4 className="text-[10px] font-mono font-bold text-gray-400 uppercase tracking-wider">
+                Recent Training Runs
+              </h4>
+              <div className="max-h-[140px] overflow-y-auto space-y-2 scrollbar-thin">
+                {trainingRuns.length === 0 ? (
+                  <p className="text-[10px] font-mono text-gray-600">No training runs launched yet.</p>
+                ) : (
+                  trainingRuns.map((run: any) => (
+                    <div
+                      key={run.id}
+                      className="flex justify-between items-center bg-white/2 border border-white/5 rounded p-2 text-[10px] font-mono"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="text-gray-300 font-bold">RUN: {run.id.slice(0, 8).toUpperCase()}</div>
+                        <div className="text-gray-500">
+                          {run.epochs} Ep / {run.batch_size} Bt / {run.img_size}px
+                        </div>
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold ${
+                          run.status === "completed"
+                            ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
+                            : run.status === "failed"
+                              ? "bg-red-500/10 border border-red-500/20 text-red-400"
+                              : "bg-amber-500/10 border border-amber-500/20 text-amber-400 animate-pulse font-bold"
+                        }`}>
+                          {run.status.toUpperCase()}
+                        </span>
+                        {run.error_message && (
+                          <span className="text-[8px] text-red-400 max-w-[120px] truncate" title={run.error_message}>
+                            {run.error_message}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         </div>
 

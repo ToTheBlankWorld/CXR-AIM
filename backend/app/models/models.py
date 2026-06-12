@@ -48,6 +48,7 @@ class Shot(Base):
     diameter_mm = Column(Float, nullable=True)
     confidence = Column(Float, nullable=False, default=1.0)
     is_valid = Column(Boolean, default=True, nullable=False)
+    detection_method = Column(String(50), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     session = relationship("Session", back_populates="shots")
@@ -67,3 +68,35 @@ class Detection(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     shot = relationship("Shot", back_populates="detection")
+
+class ModelVersion(Base):
+    __tablename__ = "model_versions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    version_str = Column(String(50), nullable=False, unique=True)
+    model_path = Column(String(512), nullable=False)
+    precision = Column(Float, nullable=True)
+    recall = Column(Float, nullable=True)
+    map50 = Column(Float, nullable=True)
+    map50_95 = Column(Float, nullable=True)
+    is_active = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    training_runs = relationship("TrainingRun", back_populates="model_version")
+
+class TrainingRun(Base):
+    __tablename__ = "training_runs"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    model_version_id = Column(String(36), ForeignKey("model_versions.id", ondelete="SET NULL"), nullable=True)
+    status = Column(String(50), nullable=False, default="running") # running, completed, failed
+    epochs = Column(Integer, nullable=True)
+    batch_size = Column(Integer, nullable=True)
+    img_size = Column(Integer, nullable=True)
+    dataset_size = Column(Integer, nullable=True)
+    metrics_json = Column(JSON, nullable=True)
+    error_message = Column(String(1024), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+
+    model_version = relationship("ModelVersion", back_populates="training_runs")

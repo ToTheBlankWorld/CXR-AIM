@@ -53,6 +53,7 @@ class ShotResponse(BaseModel):
     diameter_mm: Optional[float] = None
     confidence: float
     is_valid: bool
+    detection_method: Optional[str] = None
     created_at: datetime
     detection: Optional[DetectionResponse] = None
 
@@ -72,3 +73,45 @@ class DetectionPipelineResponse(BaseModel):
     shots_detected: List[ShotResponse]
     new_shots_count: int
     current_frame_url: Optional[str] = None
+
+class ModelVersionResponse(BaseModel):
+    id: str
+    version_str: str
+    model_path: str
+    precision: Optional[float] = None
+    recall: Optional[float] = None
+    map50: Optional[float] = None
+    map50_95: Optional[float] = None
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class TrainingRunCreate(BaseModel):
+    epochs: Optional[int] = 50
+    batch_size: Optional[int] = 8
+    img_size: Optional[int] = 640
+
+class TrainingRunResponse(BaseModel):
+    id: str
+    model_version_id: Optional[str] = None
+    status: str
+    epochs: Optional[int] = None
+    batch_size: Optional[int] = None
+    img_size: Optional[int] = None
+    dataset_size: Optional[int] = None
+    metrics_json: Optional[Any] = None
+    error_message: Optional[str] = None
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class CaptureAfterFireResponse(BaseModel):
+    baseline_url: Optional[str] = None
+    current_url: Optional[str] = None
+    difference_url: Optional[str] = None
+    shots_detected: List[ShotResponse]
+    new_shots_count: int

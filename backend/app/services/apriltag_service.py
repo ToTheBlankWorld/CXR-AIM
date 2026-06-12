@@ -48,10 +48,11 @@ def _detect_at_scale(gray: np.ndarray, family: str, scale: float,
         gray = cv2.resize(gray, (int(w * scale), int(h * scale)),
                           interpolation=cv2.INTER_CUBIC)
 
-    if ENABLE_CLAHE:
-        processed = cv2.createCLAHE(clipLimit=CLAHE_CLIP_LIMIT, tileGridSize=(8, 8)).apply(gray)
-    else:
-        processed = _preprocess(gray)
+    # Apply CLAHE followed by unsharp mask sharpening to enhance tag borders
+    clahe = cv2.createCLAHE(clipLimit=CLAHE_CLIP_LIMIT, tileGridSize=(8, 8))
+    eq = clahe.apply(gray)
+    blur = cv2.GaussianBlur(eq, (0, 0), 1.0)
+    processed = cv2.addWeighted(eq, 1.5, blur, -0.5, 0)
     global _DET
     if _DET is None:
         _DET = Detector(families=family)
@@ -86,12 +87,15 @@ def _detect_at_scale(gray: np.ndarray, family: str, scale: float,
 
 def detect_tags(gray: np.ndarray, family: str = "tag36h11",
                 tag_size_mm: float = 15.0) -> list:
-    scales = [1.0] if DETECT_AT_NATIVE_RESOLUTION else [1.0, 1.5]
+    scales = [1.0] if DETECT_AT_NATIVE_RESOLUTION else [1.0, 1.5, 2.0, 0.75]
+    best_tags = []
     for s in scales:
         tags = _detect_at_scale(gray, family, s, 16)
-        if len(tags) >= TAG_MIN_COUNT:
-            return tags
-    return tags
+        if len(tags) > len(best_tags):
+            best_tags = tags
+            if len(best_tags) >= 4:
+                break # Already found all 4 corners, no need to check other scales
+    return best_tags
 
 
 # ---------------------------------------------------------------------------
@@ -198,16 +202,17 @@ def recover_paper_corners(tags: list, image: np.ndarray,
         three_corners = np.array(three_corners, dtype=np.float32)
 
         # Parallelogram rule for 4th corner: P_missing = opposite_pair[0] + opposite_pair[1] - adjacent
-        if missing_idx == 0:      # missing TL
-            fourth = three_corners[1] + three_corners[2] - three_corners[0]
+        # Parallelogram rule: opposite corners sum must match: P_TL + P_BR = P_TR + P_BL
+        if missing_idx == 0:      # missing TL: P_TL = TR + BL - BR
+            fourth = three_corners[0] + three_corners[1] - three_corners[2]
             all_four = np.array([fourth, three_corners[0], three_corners[1], three_corners[2]])
-        elif missing_idx == 1:    # missing TR
+        elif missing_idx == 1:    # missing TR: P_TR = TL + BR - BL
             fourth = three_corners[0] + three_corners[2] - three_corners[1]
             all_four = np.array([three_corners[0], fourth, three_corners[1], three_corners[2]])
-        elif missing_idx == 2:    # missing BR
-            fourth = three_corners[0] + three_corners[1] - three_corners[2]
+        elif missing_idx == 2:    # missing BR: P_BR = TR + BL - TL
+            fourth = three_corners[1] + three_corners[2] - three_corners[0]
             all_four = np.array([three_corners[0], three_corners[1], fourth, three_corners[2]])
-        else:                     # missing BL
+        else:                     # missing BL: P_BL = TL + BR - TR
             fourth = three_corners[0] + three_corners[2] - three_corners[1]
             all_four = np.array([three_corners[0], three_corners[1], three_corners[2], fourth])
         paper = _sort_to_tl_tr_br_bl(all_four)

@@ -2,10 +2,26 @@
 
 import React, { useRef, useEffect, useState } from "react";
 import { useStore, Shot } from "@/store/useStore";
-import { Maximize2, ShieldAlert, Crosshair, Trash2 } from "lucide-react";
+import { Maximize2, ShieldAlert, Crosshair, Trash2, LayoutGrid, Layers, Image as ImageIcon, Binary, Eye } from "lucide-react";
+
+type ViewMode = "overlay" | "baseline" | "current" | "difference" | "grid";
 
 export default function LiveTargetView() {
-  const { shots, selectedShotId, setSelectedShotId, baselineUrl, currentFrameUrl, activeSession, setShots, setStatistics, setCurrentFrameUrl } = useStore();
+  const { 
+    shots, 
+    selectedShotId, 
+    setSelectedShotId, 
+    baselineUrl, 
+    currentFrameUrl, 
+    differenceUrl,
+    activeSession, 
+    setShots, 
+    setStatistics, 
+    setCurrentFrameUrl,
+    setDifferenceUrl
+  } = useStore();
+
+  const [viewMode, setViewMode] = useState<ViewMode>("overlay");
   const [isClearing, setIsClearing] = useState(false);
 
   const handleClearShots = async () => {
@@ -17,6 +33,7 @@ export default function LiveTargetView() {
       if (res.ok) {
         setShots([]);
         setCurrentFrameUrl(null);
+        setDifferenceUrl(null);
         setStatistics({
           total_shots: 0,
           average_diameter_px: 0.0,
@@ -33,18 +50,28 @@ export default function LiveTargetView() {
       setIsClearing(false);
     }
   };
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gridCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  
   const [imgLoaded, setImgLoaded] = useState(false);
   const imageRef = useRef<HTMLImageElement | null>(null);
-  const [dimensions, setDimensions] = useState({ width: 600, height: 600 });
+  
+  const [dimensions, setDimensions] = useState({ width: 500, height: 500 });
   const scaleRef = useRef(1);
   const offsetRef = useRef({ x: 0, y: 0 });
 
-  // Use currentFrameUrl if available, otherwise fall back to baselineUrl
+  // Use currentFrameUrl for overlay background if available, otherwise baselineUrl
   const activeImageUrl = currentFrameUrl || baselineUrl;
 
-  // Handle image loading
+  // Resolve backend URL
+  const resolveUrl = (url: string | null) => {
+    if (!url) return null;
+    return url.startsWith("http") ? url : `http://localhost:8000${url}`;
+  };
+
+  // Handle main overlay image loading
   useEffect(() => {
     if (!activeImageUrl) {
       setImgLoaded(false);
@@ -53,8 +80,7 @@ export default function LiveTargetView() {
     }
 
     const img = new Image();
-    // Resolve absolute path or standard local URL proxying
-    img.src = activeImageUrl.startsWith("http") ? activeImageUrl : `http://localhost:8000${activeImageUrl}`;
+    img.src = resolveUrl(activeImageUrl)!;
     img.onload = () => {
       imageRef.current = img;
       setImgLoaded(true);
@@ -66,11 +92,10 @@ export default function LiveTargetView() {
     };
   }, [activeImageUrl]);
 
-  // Handle responsive resizing
   const triggerResize = () => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
-    const size = Math.max(350, Math.min(rect.width - 32, 600));
+    const size = Math.max(300, Math.min(rect.width - 48, 550));
     setDimensions({ width: size, height: size });
   };
 
@@ -78,23 +103,20 @@ export default function LiveTargetView() {
     triggerResize();
     window.addEventListener("resize", triggerResize);
     return () => window.removeEventListener("resize", triggerResize);
-  }, [imgLoaded]);
+  }, [imgLoaded, viewMode]);
 
-  // Main Canvas Render loop
-  useEffect(() => {
-    const canvas = canvasRef.current;
+  // Main Canvas Render loop for Interactive Overlay
+  const drawOverlayCanvas = (canvas: HTMLCanvasElement | null, isGridCell: boolean = false) => {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Clear canvas
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
 
     if (imgLoaded && imageRef.current) {
       const img = imageRef.current;
-      // Calculate scaling to maintain aspect ratio inside square canvas
       const imgRatio = img.naturalWidth / img.naturalHeight;
       let drawW = canvas.width;
       let drawH = canvas.height;
@@ -109,15 +131,14 @@ export default function LiveTargetView() {
         dx = (canvas.width - drawW) / 2;
       }
 
-      // Draw background image
       ctx.drawImage(img, dx, dy, drawW, drawH);
 
-      // Save scaling factor & offset details for coordinates mapping
       const currentScale = drawW / img.naturalWidth;
-      scaleRef.current = currentScale;
-      offsetRef.current = { x: dx, y: dy };
+      if (!isGridCell) {
+        scaleRef.current = currentScale;
+        offsetRef.current = { x: dx, y: dy };
+      }
 
-      // Draw shots
       shots.forEach((shot) => {
         if (!shot.is_valid) return;
 
@@ -125,7 +146,7 @@ export default function LiveTargetView() {
         const canvasY = shot.y_raw * currentScale + dy;
         const radius = (shot.diameter_px * currentScale) / 2;
 
-        const isSelected = shot.id === selectedShotId;
+        const isSelected = !isGridCell && shot.id === selectedShotId;
 
         // Draw detailed contour if available
         if (shot.detection && shot.detection.raw_contour) {
@@ -141,11 +162,9 @@ export default function LiveTargetView() {
           ctx.lineWidth = isSelected ? 3 : 1.5;
           ctx.stroke();
           
-          // Fill contour with transparent color
           ctx.fillStyle = isSelected ? "rgba(239, 68, 68, 0.2)" : "rgba(16, 185, 129, 0.1)";
           ctx.fill();
         } else {
-          // Fallback to bounding circle
           ctx.beginPath();
           ctx.arc(canvasX, canvasY, Math.max(radius, 4), 0, 2 * Math.PI);
           ctx.fillStyle = isSelected ? "rgba(239, 68, 68, 0.3)" : "rgba(16, 185, 129, 0.25)";
@@ -155,7 +174,6 @@ export default function LiveTargetView() {
           ctx.stroke();
         }
 
-        // Selected pulsating effect
         if (isSelected) {
           ctx.beginPath();
           ctx.arc(canvasX, canvasY, Math.max(radius, 4) + 8, 0, 2 * Math.PI);
@@ -166,13 +184,14 @@ export default function LiveTargetView() {
 
         // Draw shot label
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 10px monospace";
+        ctx.font = isGridCell ? "bold 8px monospace" : "bold 10px monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         
-        // Draw label background circle
         ctx.beginPath();
-        ctx.arc(canvasX, canvasY - Math.max(radius, 4) - 10, 8, 0, 2 * Math.PI);
+        const labelOffset = isGridCell ? 6 : 10;
+        const labelRadius = isGridCell ? 6 : 8;
+        ctx.arc(canvasX, canvasY - Math.max(radius, 4) - labelOffset, labelRadius, 0, 2 * Math.PI);
         ctx.fillStyle = isSelected ? "#ef4444" : "#0f172a";
         ctx.fill();
         ctx.strokeStyle = isSelected ? "#ffffff" : "#10b981";
@@ -180,16 +199,17 @@ export default function LiveTargetView() {
         ctx.stroke();
 
         ctx.fillStyle = "#ffffff";
-        ctx.fillText(shot.shot_number.toString(), canvasX, canvasY - Math.max(radius, 4) - 10);
+        ctx.fillText(shot.shot_number.toString(), canvasX, canvasY - Math.max(radius, 4) - labelOffset);
       });
     } else {
       // Draw Concentric Target Fallback graphic
       const cx = canvas.width / 2;
       const cy = canvas.height / 2;
-      scaleRef.current = 1;
-      offsetRef.current = { x: 0, y: 0 };
+      if (!isGridCell) {
+        scaleRef.current = 1;
+        offsetRef.current = { x: 0, y: 0 };
+      }
 
-      // Draw crosshair backdrop lines
       ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -199,40 +219,36 @@ export default function LiveTargetView() {
       ctx.lineTo(cx, canvas.height);
       ctx.stroke();
 
-      // Rings (10 to 1)
       const ringSpacing = canvas.width / 22;
       for (let r = 10; r >= 1; r--) {
         const radius = (11 - r) * ringSpacing;
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
-        
         if (r >= 9) {
-          // Center target rings
           ctx.fillStyle = "#1e293b";
           ctx.fill();
         }
-        
         ctx.strokeStyle = r === 10 ? "#ef4444" : "rgba(255, 255, 255, 0.15)";
         ctx.lineWidth = r === 10 ? 2 : 1;
         ctx.stroke();
-
-        // Ring scores
-        ctx.fillStyle = r >= 9 ? "rgba(255, 255, 255, 0.4)" : "rgba(255, 255, 255, 0.25)";
-        ctx.font = "9px monospace";
-        ctx.textAlign = "center";
-        ctx.fillText(r.toString(), cx, cy - radius + 8);
-        ctx.fillText(r.toString(), cx, cy + radius - 8);
       }
     }
-  }, [imgLoaded, shots, selectedShotId, dimensions]);
+  };
 
-  // Handle hover detection
+  useEffect(() => {
+    if (viewMode === "overlay") {
+      drawOverlayCanvas(canvasRef.current);
+    } else if (viewMode === "grid") {
+      drawOverlayCanvas(gridCanvasRef.current, true);
+    }
+  }, [imgLoaded, shots, selectedShotId, dimensions, viewMode]);
+
+  // Handle interactive hover over overlay canvas
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!canvasRef.current || shots.length === 0) return;
+    if (!canvasRef.current || shots.length === 0 || viewMode !== "overlay") return;
     const canvas = canvasRef.current;
     const rect = canvas.getBoundingClientRect();
     
-    // Relative click on coordinates
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
 
@@ -260,14 +276,24 @@ export default function LiveTargetView() {
     setSelectedShotId(null);
   };
 
+  const TABS = [
+    { mode: "overlay", label: "Overlay", icon: Layers },
+    { mode: "baseline", label: "Baseline", icon: ImageIcon },
+    { mode: "current", label: "Current", icon: Eye },
+    { mode: "difference", label: "Difference", icon: Binary },
+    { mode: "grid", label: "2x2 Compare", icon: LayoutGrid },
+  ] as const;
+
   return (
-    <div ref={containerRef} className="glass-panel p-6 flex flex-col items-center justify-between h-full">
-      <div className="flex justify-between items-center w-full mb-4">
+    <div ref={containerRef} className="glass-panel p-6 flex flex-col items-center justify-between h-full space-y-4">
+      
+      {/* Header controls */}
+      <div className="flex flex-col sm:flex-row justify-between items-center w-full gap-4 pb-2 border-b border-white/5">
         <div className="flex items-center gap-2">
           <Crosshair className="w-5 h-5 text-neon" />
-          <h3 className="text-base font-bold font-mono tracking-wider uppercase">Live Target Visualizer</h3>
+          <h3 className="text-sm font-bold font-mono tracking-wider uppercase">Image Review Station</h3>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           {activeSession && shots.length > 0 && (
             <button
               onClick={handleClearShots}
@@ -276,7 +302,7 @@ export default function LiveTargetView() {
               title="Clear all shot markings"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>CLEAR MARKS</span>
+              <span className="hidden sm:inline">CLEAR MARKS</span>
             </button>
           )}
           <button onClick={triggerResize} className="p-1.5 rounded bg-white/5 border border-white/5 hover:bg-white/10 transition text-gray-400 hover:text-white" title="Recenter View">
@@ -285,30 +311,187 @@ export default function LiveTargetView() {
         </div>
       </div>
 
-      <div className="relative border border-white/5 bg-[#030712] rounded-lg overflow-hidden flex items-center justify-center p-2">
-        <canvas
-          ref={canvasRef}
-          width={dimensions.width}
-          height={dimensions.height}
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
-          className="cursor-crosshair max-w-full"
-        />
+      {/* Tabs Selector */}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 bg-[#030712] p-1 border border-white/5 rounded-lg w-full">
+        {TABS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = viewMode === tab.mode;
+          return (
+            <button
+              key={tab.mode}
+              onClick={() => setViewMode(tab.mode)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[10px] sm:text-xs font-mono font-bold transition-all duration-150 ${
+                isActive 
+                  ? "bg-neon text-[#030712] shadow-lg shadow-neon/15"
+                  : "text-gray-400 hover:text-white hover:bg-white/5"
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label.toUpperCase()}</span>
+            </button>
+          );
+        })}
+      </div>
 
-        {!baselineUrl && (
+      {/* Main visual panel wrapper */}
+      <div className="relative border border-white/5 bg-[#030712] rounded-lg overflow-hidden flex items-center justify-center p-2 w-full min-h-[350px] sm:min-h-[500px]">
+        
+        {/* VIEW: 2x2 Grid Compare Mode */}
+        {viewMode === "grid" && (
+          <div className="grid grid-cols-2 gap-2 w-full h-full max-w-[550px] aspect-square">
+            
+            {/* Grid Box 1: Baseline */}
+            <div className="relative border border-white/5 bg-black rounded-lg overflow-hidden aspect-square flex items-center justify-center group">
+              {baselineUrl ? (
+                <img
+                  src={resolveUrl(baselineUrl)!}
+                  alt="Baseline Target"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-center p-2">
+                  <ImageIcon className="w-6 h-6 text-gray-600 mb-1" />
+                  <span className="text-[9px] font-mono text-gray-500">AWAITING BASELINE</span>
+                </div>
+              )}
+              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[8px] font-mono text-gray-400 group-hover:text-white transition">
+                1. BASELINE REFERENCE
+              </div>
+            </div>
+
+            {/* Grid Box 2: Current */}
+            <div className="relative border border-white/5 bg-black rounded-lg overflow-hidden aspect-square flex items-center justify-center group">
+              {currentFrameUrl ? (
+                <img
+                  src={resolveUrl(currentFrameUrl)!}
+                  alt="Current Post-Fire"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-center p-2">
+                  <Eye className="w-6 h-6 text-gray-600 mb-1" />
+                  <span className="text-[9px] font-mono text-gray-500">AWAITING POST-FIRE</span>
+                </div>
+              )}
+              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[8px] font-mono text-gray-400 group-hover:text-white transition">
+                2. CURRENT (POST-FIRE)
+              </div>
+            </div>
+
+            {/* Grid Box 3: Difference */}
+            <div className="relative border border-white/5 bg-black rounded-lg overflow-hidden aspect-square flex items-center justify-center group">
+              {differenceUrl ? (
+                <img
+                  src={resolveUrl(differenceUrl)!}
+                  alt="CV Difference Map"
+                  className="w-full h-full object-contain invert brightness-125"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-center p-2">
+                  <Binary className="w-6 h-6 text-gray-600 mb-1" />
+                  <span className="text-[9px] font-mono text-gray-500">AWAITING DIFFERENCE</span>
+                </div>
+              )}
+              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[8px] font-mono text-gray-400 group-hover:text-white transition">
+                3. CV DIFFERENCE MAP
+              </div>
+            </div>
+
+            {/* Grid Box 4: Interactive Overlay */}
+            <div className="relative border border-white/5 bg-black rounded-lg overflow-hidden aspect-square flex items-center justify-center group">
+              <canvas
+                ref={gridCanvasRef}
+                width={dimensions.width / 2}
+                height={dimensions.height / 2}
+                className="max-w-full max-h-full object-contain"
+              />
+              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[8px] font-mono text-gray-400 group-hover:text-white transition">
+                4. DETECTION OVERLAY
+              </div>
+            </div>
+
+          </div>
+        )}
+
+        {/* VIEW: Single Tab Modes */}
+        {viewMode === "overlay" && (
+          <canvas
+            ref={canvasRef}
+            width={dimensions.width}
+            height={dimensions.height}
+            onMouseMove={handleMouseMove}
+            onMouseLeave={handleMouseLeave}
+            className="cursor-crosshair max-w-full"
+          />
+        )}
+
+        {viewMode === "baseline" && (
+          <div className="flex items-center justify-center w-full h-full max-w-[550px] aspect-square">
+            {baselineUrl ? (
+              <img
+                src={resolveUrl(baselineUrl)!}
+                alt="Baseline Reference"
+                className="max-w-full max-h-[500px] object-contain rounded-lg shadow-2xl border border-white/10"
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center text-center p-6">
+                <ImageIcon className="w-12 h-12 text-gray-600 mb-3" />
+                <span className="text-xs font-mono text-gray-500">No baseline image captured. Click "BEFORE FIRE" to capture.</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {viewMode === "current" && (
+          <div className="flex items-center justify-center w-full h-full max-w-[550px] aspect-square">
+            {currentFrameUrl ? (
+              <img
+                src={resolveUrl(currentFrameUrl)!}
+                alt="Current Post-Fire"
+                className="max-w-full max-h-[500px] object-contain rounded-lg shadow-2xl border border-white/10"
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center text-center p-6">
+                <Eye className="w-12 h-12 text-gray-600 mb-3" />
+                <span className="text-xs font-mono text-gray-500">No post-fire image captured. Click "AFTER FIRE" to capture.</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {viewMode === "difference" && (
+          <div className="flex items-center justify-center w-full h-full max-w-[550px] aspect-square">
+            {differenceUrl ? (
+              <img
+                src={resolveUrl(differenceUrl)!}
+                alt="Binarized Difference Image"
+                className="max-w-full max-h-[500px] object-contain rounded-lg shadow-2xl border border-white/10 invert brightness-125"
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center text-center p-6">
+                <Binary className="w-12 h-12 text-gray-600 mb-3" />
+                <span className="text-xs font-mono text-gray-500">No difference map available. Capture "AFTER FIRE" to run difference detection.</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Global Warnings / State alerts */}
+        {!baselineUrl && viewMode === "overlay" && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 backdrop-blur-sm p-6 text-center">
             <ShieldAlert className="w-10 h-10 text-amber-500 mb-3" />
             <h4 className="font-mono text-sm font-semibold text-white uppercase tracking-wider">Baseline Required</h4>
             <p className="text-xs text-gray-400 mt-1 max-w-[280px]">
-              Upload a baseline camera frame image first to calibrate the camera differencing engine.
+              Capture a baseline "Before Fire" target image first to calibrate the camera and differencing engine.
             </p>
           </div>
         )}
       </div>
 
-      <div className="w-full flex justify-between items-center text-[10px] text-gray-500 font-mono mt-4">
+      {/* Footer dimension details */}
+      <div className="w-full flex justify-between items-center text-[10px] text-gray-500 font-mono pt-2 border-t border-white/5">
         <span>RESOLUTION: {imageRef.current ? `${imageRef.current.naturalWidth}x${imageRef.current.naturalHeight}px` : "N/A"}</span>
-        <span>SCALE: {imageRef.current ? `${(scaleRef.current * 100).toFixed(1)}%` : "1:1"}</span>
+        <span>VIEW MODE: {viewMode.toUpperCase()}</span>
       </div>
     </div>
   );

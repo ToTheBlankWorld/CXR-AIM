@@ -22,6 +22,7 @@ export interface Shot {
   diameter_mm: number | null;
   confidence: number;
   is_valid: boolean;
+  detection_method?: string | null;
   created_at: string;
   detection?: Detection | null;
 }
@@ -53,6 +54,8 @@ interface PlatformState {
   selectedShotId: string | null;
   baselineUrl: string | null;
   currentFrameUrl: string | null;
+  differenceUrl: string | null;
+  activeModel: any | null;
   
   setActiveSession: (session: Session | null) => void;
   setWsStatus: (status: "connected" | "disconnected" | "connecting") => void;
@@ -62,6 +65,8 @@ interface PlatformState {
   setSelectedShotId: (id: string | null) => void;
   setBaselineUrl: (url: string | null) => void;
   setCurrentFrameUrl: (url: string | null) => void;
+  setDifferenceUrl: (url: string | null) => void;
+  setActiveModel: (model: any | null) => void;
   reset: () => void;
 }
 
@@ -83,6 +88,8 @@ export const useStore = create<PlatformState>((set) => ({
   selectedShotId: null,
   baselineUrl: null,
   currentFrameUrl: null,
+  differenceUrl: null,
+  activeModel: null,
 
   setActiveSession: (session) => set({ activeSession: session }),
   setWsStatus: (status) => set({ wsStatus: status }),
@@ -117,12 +124,16 @@ export const useStore = create<PlatformState>((set) => ({
   setSelectedShotId: (selectedShotId) => set({ selectedShotId }),
   setBaselineUrl: (baselineUrl) => set({ baselineUrl }),
   setCurrentFrameUrl: (currentFrameUrl) => set({ currentFrameUrl }),
+  setDifferenceUrl: (differenceUrl) => set({ differenceUrl }),
+  setActiveModel: (activeModel) => set({ activeModel }),
   reset: () => set({
     activeSession: null,
     shots: [],
     statistics: initialStatistics,
     selectedShotId: null,
     baselineUrl: null,
-    currentFrameUrl: null
+    currentFrameUrl: null,
+    differenceUrl: null,
+    activeModel: null
   })
 }));

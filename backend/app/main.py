@@ -3,9 +3,12 @@ import shutil
 import cv2
 import numpy as np
 import time
+import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import List, Optional
+
+logger = logging.getLogger("app.main")
 
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,6 +31,23 @@ async def lifespan(app: FastAPI):
     # Initialize SQLite/PostgreSQL schema dynamically on startup
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        
+    # Load the active model version from the database on startup
+    try:
+        from app.core.database import AsyncSessionLocal
+        from app.services.ai_verifier import ai_verifier
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                select(models.ModelVersion).where(models.ModelVersion.is_active == True)
+            )
+            active_model = result.scalars().first()
+            if active_model and os.path.exists(active_model.model_path):
+                ai_verifier.load_model(active_model.model_path)
+                logger.info(f"Loaded active model version from DB: {active_model.version_str} ({active_model.model_path})")
+            else:
+                logger.info("No active model found in DB or file doesn't exist, using default.")
+    except Exception as e:
+        logger.error(f"Failed to load active model on startup: {e}")
     yield
 
 app = FastAPI(
@@ -49,6 +69,24 @@ app.add_middleware(
 app.mount("/static/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
 
 
+async def check_and_reload_active_model(db: AsyncSession):
+    try:
+        from app.services.ai_verifier import ai_verifier
+        result = await db.execute(
+            select(models.ModelVersion).where(models.ModelVersion.is_active == True)
+        )
+        active_model = result.scalars().first()
+        if active_model and os.path.exists(active_model.model_path):
+            if ai_verifier.model_path != active_model.model_path:
+                logger.info(f"Model version change detected in database. Reloading verifier with: {active_model.model_path}")
+                ai_verifier.load_model(active_model.model_path)
+        elif not active_model and ai_verifier.model_path != "yolov8s.pt":
+            logger.info("No active model found in DB, resetting verifier to default yolov8s.pt")
+            ai_verifier.load_model("yolov8s.pt")
+    except Exception as e:
+        logger.error(f"Failed to check and reload active model: {e}")
+
+
 # --- HTTP Endpoints ---
 
 @app.post(f"{settings.API_V1_STR}/sessions", response_model=schemas.SessionResponse)
@@ -63,6 +101,9 @@ async def create_session(session_in: schemas.SessionCreate, db: AsyncSession = D
         .where(models.Session.status == "active")
         .values(status="completed", updated_at=datetime.utcnow())
     )
+    
+    # Reset camera service calibration/homography state for the new session
+    camera_service.reset_calibration()
     
     # Create new session
     session = models.Session(
@@ -106,7 +147,7 @@ async def get_session_baseline(session_id: str, db: AsyncSession = Depends(get_d
         id=db_image.id,
         session_id=db_image.session_id,
         image_type=db_image.image_type,
-        file_path=f"/static/uploads/{filename}",
+        file_path=f"/static/uploads/{filename}?t={int(time.time())}",
         metadata_json=db_image.metadata_json,
         created_at=db_image.created_at
     )
@@ -251,7 +292,8 @@ async def run_detection(
             diameter_px=detection["diameter_px"],
             diameter_mm=None, # Future: scaled mm
             confidence=detection["confidence"],
-            is_valid=True
+            is_valid=True,
+            detection_method=detection.get("verification_method", "opencv")
         )
         db.add(new_shot)
         await db.flush() # Generate new_shot.id
@@ -284,6 +326,7 @@ async def run_detection(
             diameter_px=shot.diameter_px,
             confidence=shot.confidence,
             is_valid=shot.is_valid,
+            detection_method=shot.detection_method,
             created_at=shot.created_at,
             detection=schemas.DetectionResponse(
                 id=det.id,
@@ -415,91 +458,91 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
         ws_manager.disconnect(websocket, session_id)
 
 
-# --- Camera Integration Endpoints ---
+# --- Camera & Capture Integration Endpoints ---
 
-@app.post(f"{settings.API_V1_STR}/camera/start")
-async def start_camera(source: str = "0", session_id: Optional[str] = None):
+def gen_camera_frames():
+    while True:
+        time.sleep(0.04) # ~25 FPS
+        frame = camera_service.get_latest_frame_jpeg()
+        if frame is not None:
+            yield (b'--frame\r\n'
+                   b'Content-Type: image/jpeg\r\n\r\n' + frame + b'\r\n')
+        else:
+            placeholder = np.zeros((480, 640, 3), dtype=np.uint8)
+            cv2.putText(placeholder, "AWAITING CAMERA CONNECT...", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+            ret, jpeg = cv2.imencode('.jpg', placeholder)
+            if ret:
+                yield (b'--frame\r\n'
+                       b'Content-Type: image/jpeg\r\n\r\n' + jpeg.tobytes() + b'\r\n')
+
+@app.get("/camera/stream")
+@app.get(f"{settings.API_V1_STR}/camera/stream")
+async def get_camera_stream():
+    return StreamingResponse(gen_camera_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.post("/camera/connect")
+@app.post(f"{settings.API_V1_STR}/camera/connect")
+async def camera_connect(source: str = "0", session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    # Resolve active session or create a new one
+    if not session_id:
+        result = await db.execute(
+            select(models.Session).where(models.Session.status == "active")
+        )
+        session = result.scalars().first()
+        if session:
+            session_id = session.id
+        else:
+            session = models.Session(
+                name="Default Session",
+                description="Live capture session"
+            )
+            db.add(session)
+            await db.commit()
+            await db.refresh(session)
+            session_id = session.id
+    
     success = camera_service.start_camera(source)
     if not success:
         raise HTTPException(status_code=400, detail=f"Failed to connect to camera source: {source}")
-    if session_id:
-        camera_service.set_active_session(session_id)
-    return {"success": True}
+    
+    camera_service.set_active_session(session_id)
+    return {"success": True, "session_id": session_id, "warning": camera_service.connect_warning}
 
-@app.post(f"{settings.API_V1_STR}/camera/stop")
-async def stop_camera():
+
+@app.post("/camera/disconnect")
+@app.post(f"{settings.API_V1_STR}/camera/disconnect")
+async def camera_disconnect():
     camera_service.stop_camera()
     return {"success": True}
 
-@app.post(f"{settings.API_V1_STR}/camera/calibrate")
-async def calibrate_camera(session_id: str, db: AsyncSession = Depends(get_db)):
-    # Verify session exists
-    session_result = await db.execute(
-        select(models.Session).where(models.Session.id == session_id)
-    )
-    session = session_result.scalars().first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
 
+@app.post("/capture/before-fire")
+@app.post(f"{settings.API_V1_STR}/capture/before-fire")
+async def capture_before_fire(session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    if not session_id:
+        result = await db.execute(
+            select(models.Session).where(models.Session.status == "active")
+        )
+        session = result.scalars().first()
+        if not session:
+            raise HTTPException(status_code=400, detail="No active session found. Create a session first.")
+        session_id = session.id
+    else:
+        result = await db.execute(
+            select(models.Session).where(models.Session.id == session_id)
+        )
+        session = result.scalars().first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found.")
+
+    if not camera_service.is_running or camera_service.current_frame is None:
+        raise HTTPException(status_code=400, detail="Camera is not connected or streaming.")
+
+    # Always calibrate homography on Before Fire to calculate a fresh homography matrix for the current session/target position
     success = camera_service.calibrate_homography(session_id)
     if not success:
-        raise HTTPException(status_code=400, detail="Failed to calibrate target baseline. Ensure camera is running and target sheet is visible.")
-
-    # Save baseline image in db
-    file_path = os.path.join(settings.UPLOAD_DIR, f"baseline_{session_id}.jpg")
-    
-    # Check if there is an existing baseline image for this session
-    img_result = await db.execute(
-        select(models.Image)
-        .where(models.Image.session_id == session_id)
-        .where(models.Image.image_type == "baseline")
-    )
-    existing_img = img_result.scalars().first()
-    
-    if not existing_img:
-        image = models.Image(
-            session_id=session_id,
-            image_type="baseline",
-            file_path=file_path,
-            metadata_json={"source": "camera_calibration"}
-        )
-        db.add(image)
-        await db.commit()
-    else:
-        existing_img.file_path = file_path
-        existing_img.created_at = datetime.utcnow()
-        await db.commit()
-
-    # Broadcast baseline uploaded
-    await ws_manager.broadcast_to_session(session_id, {
-        "event": "BASELINE_UPLOADED",
-        "data": {
-            "file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}",
-            "method": camera_service.calibration_method
-        }
-    })
-
-    return {
-        "success": True,
-        "method": camera_service.calibration_method,
-        "file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"
-    }
-
-@app.post(f"{settings.API_V1_STR}/camera/before_fire")
-async def capture_before_fire(session_id: str, db: AsyncSession = Depends(get_db)):
-    # Verify session exists
-    session_result = await db.execute(
-        select(models.Session).where(models.Session.id == session_id)
-    )
-    session = session_result.scalars().first()
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    if camera_service.homography_matrix is None:
-        # If not calibrated, try to calibrate first
-        success = camera_service.calibrate_homography(session_id)
-        if not success:
-            raise HTTPException(status_code=400, detail="Camera has not been calibrated. Run /calibrate first.")
+        raise HTTPException(status_code=400, detail="Failed to calibrate target baseline. Ensure target paper is in frame.")
 
     rectified = camera_service.capture_before_fire(session_id)
     if rectified is None:
@@ -507,7 +550,7 @@ async def capture_before_fire(session_id: str, db: AsyncSession = Depends(get_db
 
     file_path = os.path.join(settings.UPLOAD_DIR, f"baseline_{session_id}.jpg")
 
-    # Update or insert in database
+    # Update/insert baseline image in DB
     img_result = await db.execute(
         select(models.Image)
         .where(models.Image.session_id == session_id)
@@ -529,11 +572,13 @@ async def capture_before_fire(session_id: str, db: AsyncSession = Depends(get_db
         existing_img.created_at = datetime.utcnow()
         await db.commit()
 
-    # Broadcast baseline uploaded so frontend refreshes the reference image
+    file_url = f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"
+
+    # Broadcast updated baseline to websocket
     await ws_manager.broadcast_to_session(session_id, {
         "event": "BASELINE_UPLOADED",
         "data": {
-            "file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}",
+            "file_path": file_url,
             "method": camera_service.calibration_method
         }
     })
@@ -541,172 +586,216 @@ async def capture_before_fire(session_id: str, db: AsyncSession = Depends(get_db
     return {
         "success": True,
         "method": camera_service.calibration_method,
-        "file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"
+        "file_path": file_url
     }
 
-@app.post(f"{settings.API_V1_STR}/camera/start-round")
-async def start_round(session_id: str, db: AsyncSession = Depends(get_db)):
-    if not camera_service.is_calibrated or camera_service.active_session_id != session_id:
-        raise HTTPException(status_code=400, detail="Camera not calibrated. Wait for auto-calibration.")
-    file_path = camera_service.start_round(session_id)
-    if file_path is None:
-        raise HTTPException(status_code=400, detail="Failed to capture round baseline.")
-    await db.execute(
-        models.Shot.__table__.delete().where(models.Shot.session_id == session_id)
-    )
-    await db.commit()
-    await ws_manager.broadcast_to_session(session_id, {
-        "event": "ROUND_STARTED",
-        "data": {"file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"}
-    })
-    return {
-        "success": True,
-        "file_path": f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"
-    }
 
-@app.post(f"{settings.API_V1_STR}/camera/end-round", response_model=schemas.DetectionPipelineResponse)
-async def end_round(session_id: str, db: AsyncSession = Depends(get_db)):
+@app.post("/capture/after-fire", response_model=schemas.CaptureAfterFireResponse)
+@app.post(f"{settings.API_V1_STR}/capture/after-fire", response_model=schemas.CaptureAfterFireResponse)
+async def capture_after_fire(session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    if not session_id:
+        result = await db.execute(
+            select(models.Session).where(models.Session.status == "active")
+        )
+        session = result.scalars().first()
+        if not session:
+            raise HTTPException(status_code=400, detail="No active session found.")
+        session_id = session.id
+    else:
+        result = await db.execute(
+            select(models.Session).where(models.Session.id == session_id)
+        )
+        session = result.scalars().first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found.")
+
+    # Ensure verifier active model is synchronized with the DB state
+    await check_and_reload_active_model(db)
+
     if not camera_service.is_running or camera_service.current_frame is None:
-        raise HTTPException(status_code=400, detail="Camera is not running or no frame captured.")
-    if not camera_service.is_calibrated or camera_service.active_session_id != session_id:
-        raise HTTPException(status_code=400, detail="Camera has not been calibrated for this session.")
-    cap_path, cap_url = camera_service.end_round(session_id)
-    if cap_path is None:
-        raise HTTPException(status_code=400, detail="Failed to capture end-of-round frame.")
-    capture_image = models.Image(
-        session_id=session_id,
-        image_type="capture",
-        file_path=cap_path,
-        metadata_json={"type": "round_end"}
-    )
-    db.add(capture_image)
-    await db.flush()
-    baseline_res = await db.execute(
+        raise HTTPException(status_code=400, detail="Camera is not connected or streaming.")
+
+    # Fetch baseline image
+    baseline_result = await db.execute(
         select(models.Image)
         .where(models.Image.session_id == session_id)
         .where(models.Image.image_type == "baseline")
     )
-    baseline_image = baseline_res.scalars().first()
+    baseline_image = baseline_result.scalars().first()
     if not baseline_image:
-        raise HTTPException(status_code=400, detail="No baseline target found.")
+        raise HTTPException(status_code=400, detail="No baseline image captured. Capture 'Before Fire' first.")
+
     baseline_path = baseline_image.file_path
     if baseline_path.startswith("/static/uploads/") or baseline_path.startswith("static/uploads/"):
         filename = os.path.basename(baseline_path)
         baseline_path = os.path.join(settings.UPLOAD_DIR, filename)
-        baseline_image.file_path = baseline_path
-    new_holes = cv_engine.detect_holes(
-        baseline_path=baseline_path,
-        current_path=cap_path,
-        existing_shots=[],
-        align=False,
+
+    # Capture after fire frame
+    with camera_service.lock:
+        frame = camera_service.current_frame.copy()
+
+    rectified_current = camera_service.rectify_frame(frame)
+    timestamp_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S_%f")
+    current_filename = f"capture_{session_id}_{timestamp_str}.jpg"
+    current_path = os.path.join(settings.UPLOAD_DIR, current_filename)
+    cv2.imwrite(current_path, rectified_current, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
+
+    diff_filename = f"difference_{session_id}_{timestamp_str}.jpg"
+    diff_path = os.path.join(settings.UPLOAD_DIR, diff_filename)
+
+    # Register capture image in DB
+    capture_image = models.Image(
+        session_id=session_id,
+        image_type="capture",
+        file_path=current_path,
+        metadata_json={"type": "capture_after_fire"}
     )
-    response_shots = []
-    shot_counter = 0
-    for hole in new_holes:
-        shot_counter += 1
+    db.add(capture_image)
+    await db.flush()
+
+    # Retrieve existing shots for proximity check
+    shots_result = await db.execute(
+        select(models.Shot).where(models.Shot.session_id == session_id)
+    )
+    existing_shots = [
+        {"x_raw": s.x_raw, "y_raw": s.y_raw, "diameter_px": s.diameter_px}
+        for s in shots_result.scalars().all()
+    ]
+
+    # Get current sequence count
+    current_count_result = await db.execute(
+        select(func.count(models.Shot.id)).where(models.Shot.session_id == session_id)
+    )
+    shot_sequence_counter = current_count_result.scalar() or 0
+
+    # Run detection pipeline and save difference image
+    new_hole_detections = cv_engine.detect_holes(
+        baseline_path=baseline_path,
+        current_path=current_path,
+        existing_shots=existing_shots,
+        align=True,
+        save_diff_path=diff_path
+    )
+
+    # Register difference image in DB
+    diff_image = models.Image(
+        session_id=session_id,
+        image_type="difference",
+        file_path=diff_path,
+        metadata_json={"type": "difference_image"}
+    )
+    db.add(diff_image)
+    await db.flush()
+
+    new_shots_saved = []
+    for detection in new_hole_detections:
+        shot_sequence_counter += 1
         new_shot = models.Shot(
             session_id=session_id,
             image_id=capture_image.id,
-            shot_number=shot_counter,
-            x_raw=hole["x_raw"],
-            y_raw=hole["y_raw"],
-            diameter_px=hole["diameter_px"],
-            confidence=hole["confidence"],
-            is_valid=True
+            shot_number=shot_sequence_counter,
+            x_raw=detection["x_raw"],
+            y_raw=detection["y_raw"],
+            diameter_px=detection["diameter_px"],
+            confidence=detection["confidence"],
+            is_valid=True,
+            detection_method=detection.get("verification_method", "opencv")
         )
         db.add(new_shot)
         await db.flush()
-        new_det = models.Detection(
+
+        new_detection_record = models.Detection(
             shot_id=new_shot.id,
-            area=hole["area"],
-            circularity=hole["circularity"],
-            solidity=hole["solidity"],
-            aspect_ratio=hole["aspect_ratio"],
-            raw_contour=hole["raw_contour"]
+            area=detection["area"],
+            circularity=detection["circularity"],
+            solidity=detection["solidity"],
+            aspect_ratio=detection["aspect_ratio"],
+            raw_contour=detection["raw_contour"]
         )
-        db.add(new_det)
+        db.add(new_detection_record)
+        new_shots_saved.append((new_shot, new_detection_record))
+
+    await db.commit()
+
+    response_shots = []
+    for shot, det in new_shots_saved:
         shot_data = schemas.ShotResponse(
-            id=new_shot.id,
-            session_id=new_shot.session_id,
-            image_id=new_shot.image_id,
-            shot_number=new_shot.shot_number,
-            x_raw=new_shot.x_raw,
-            y_raw=new_shot.y_raw,
-            diameter_px=new_shot.diameter_px,
-            confidence=new_shot.confidence,
-            is_valid=new_shot.is_valid,
-            created_at=new_shot.created_at,
+            id=shot.id,
+            session_id=shot.session_id,
+            image_id=shot.image_id,
+            shot_number=shot.shot_number,
+            x_raw=shot.x_raw,
+            y_raw=shot.y_raw,
+            diameter_px=shot.diameter_px,
+            confidence=shot.confidence,
+            is_valid=shot.is_valid,
+            detection_method=shot.detection_method,
+            created_at=shot.created_at,
             detection=schemas.DetectionResponse(
-                id=new_det.id,
-                area=new_det.area,
-                circularity=new_det.circularity,
-                solidity=new_det.solidity,
-                aspect_ratio=new_det.aspect_ratio,
-                raw_contour=new_det.raw_contour
+                id=det.id,
+                area=det.area,
+                circularity=det.circularity,
+                solidity=det.solidity,
+                aspect_ratio=det.aspect_ratio,
+                raw_contour=det.raw_contour
             )
         )
         response_shots.append(shot_data)
+
+        # Broadcast each shot to live UI clients immediately
         await ws_manager.broadcast_to_session(session_id, {
             "event": "SHOT_DETECTED",
             "data": shot_data.dict()
         })
-    await db.commit()
+
+    baseline_filename = os.path.basename(baseline_path)
+    baseline_url = f"/static/uploads/{baseline_filename}"
+    current_url = f"/static/uploads/{current_filename}"
+    difference_url = f"/static/uploads/{diff_filename}"
+
+    # Broadcast image details
+    await ws_manager.broadcast_to_session(session_id, {
+        "event": "CURRENT_IMAGE_UPDATED",
+        "data": {
+            "baseline_url": baseline_url,
+            "current_url": current_url,
+            "difference_url": difference_url
+        }
+    })
+
     return {
+        "baseline_url": baseline_url,
+        "current_url": current_url,
+        "difference_url": difference_url,
         "shots_detected": response_shots,
-        "new_shots_count": len(response_shots),
-        "current_frame_url": cap_url
+        "new_shots_count": len(response_shots)
     }
 
-@app.post(f"{settings.API_V1_STR}/camera/monitoring/start")
-async def start_monitoring(session_id: str):
-    if not camera_service.is_calibrated:
-        raise HTTPException(status_code=400, detail="Camera has not been calibrated. Run /calibrate first.")
-    camera_service.start_monitoring(session_id)
-    return {"success": True}
 
-@app.post(f"{settings.API_V1_STR}/camera/monitoring/stop")
-async def stop_monitoring():
-    camera_service.stop_monitoring()
-    return {"success": True}
+@app.post("/detect", response_model=schemas.DetectionPipelineResponse)
+@app.post(f"{settings.API_V1_STR}/detect", response_model=schemas.DetectionPipelineResponse)
+async def run_detect(session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    """Runs detection comparing latest baseline image and latest capture image for the session."""
+    if not session_id:
+        result = await db.execute(
+            select(models.Session).where(models.Session.status == "active")
+        )
+        session = result.scalars().first()
+        if not session:
+            raise HTTPException(status_code=400, detail="No active session found.")
+        session_id = session.id
+    else:
+        result = await db.execute(
+            select(models.Session).where(models.Session.id == session_id)
+        )
+        session = result.scalars().first()
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found.")
 
-@app.post(f"{settings.API_V1_STR}/camera/zoom")
-async def zoom_camera(factor: float):
-    if factor < 1.0 or factor > 4.0:
-        raise HTTPException(status_code=400, detail="Zoom factor must be between 1.0 and 4.0")
-    camera_service.zoom_factor = factor
-    return {"success": True, "zoom_factor": factor}
+    # Ensure verifier active model is synchronized with the DB state
+    await check_and_reload_active_model(db)
 
-@app.post(f"{settings.API_V1_STR}/camera/fire", response_model=schemas.DetectionPipelineResponse)
-async def fire_shot(session_id: str, db: AsyncSession = Depends(get_db)):
-    if not camera_service.is_running or camera_service.current_frame is None:
-        raise HTTPException(status_code=400, detail="Camera is not running or no frame captured.")
-    if not camera_service.is_calibrated or camera_service.active_session_id != session_id:
-        raise HTTPException(status_code=400, detail="Camera has not been calibrated for this session.")
-
-    # Grab latest frame from camera
-    with camera_service.lock:
-        frame = camera_service.current_frame.copy()
-
-    # Rectify perspective using locked homography matrix
-    rectified_current = camera_service.rectify_frame(frame)
-
-    # Save to disk
-    timestamp_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S_%f")
-    file_name = f"capture_fire_{session_id}_{timestamp_str}.jpg"
-    file_path = os.path.join(settings.UPLOAD_DIR, file_name)
-    cv2.imwrite(file_path, rectified_current, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
-
-    # Register in DB
-    capture_image = models.Image(
-        session_id=session_id,
-        image_type="capture",
-        file_path=file_path,
-        metadata_json={"type": "camera_fire"}
-    )
-    db.add(capture_image)
-    await db.flush()
-
-    # Fetch baseline
+    # Fetch baseline image
     baseline_res = await db.execute(
         select(models.Image)
         .where(models.Image.session_id == session_id)
@@ -714,41 +803,69 @@ async def fire_shot(session_id: str, db: AsyncSession = Depends(get_db)):
     )
     baseline_image = baseline_res.scalars().first()
     if not baseline_image:
-        raise HTTPException(status_code=400, detail="No baseline calibrated target found.")
+        raise HTTPException(status_code=400, detail="No baseline image found.")
 
-    # self-healing for corrupted baseline path
+    # Fetch latest capture image
+    capture_res = await db.execute(
+        select(models.Image)
+        .where(models.Image.session_id == session_id)
+        .where(models.Image.image_type == "capture")
+        .order_by(models.Image.created_at.desc())
+    )
+    capture_image = capture_res.scalars().first()
+    if not capture_image:
+        raise HTTPException(status_code=400, detail="No capture image found.")
+
     baseline_path = baseline_image.file_path
     if baseline_path.startswith("/static/uploads/") or baseline_path.startswith("static/uploads/"):
         filename = os.path.basename(baseline_path)
         baseline_path = os.path.join(settings.UPLOAD_DIR, filename)
-        baseline_image.file_path = baseline_path
+
+    current_path = capture_image.file_path
+    if current_path.startswith("/static/uploads/") or current_path.startswith("static/uploads/"):
+        filename = os.path.basename(current_path)
+        current_path = os.path.join(settings.UPLOAD_DIR, filename)
 
     # Fetch existing shots
     shots_res = await db.execute(
         select(models.Shot).where(models.Shot.session_id == session_id)
     )
     existing_shots = [
-        {"x_raw": s.x_raw, "y_raw": s.y_raw, "diameter_px": s.diameter_px} 
+        {"x_raw": s.x_raw, "y_raw": s.y_raw, "diameter_px": s.diameter_px}
         for s in shots_res.scalars().all()
     ]
 
-    # Get sequence number
+    # Get sequence count
     count_res = await db.execute(
         select(func.count(models.Shot.id)).where(models.Shot.session_id == session_id)
     )
     shot_counter = count_res.scalar() or 0
 
-    # Run CV Pipeline
+    # Define difference path
+    timestamp_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S_%f")
+    diff_filename = f"difference_{session_id}_{timestamp_str}.jpg"
+    diff_path = os.path.join(settings.UPLOAD_DIR, diff_filename)
+
+    # Run detection
     new_holes = cv_engine.detect_holes(
         baseline_path=baseline_path,
-        current_path=file_path,
+        current_path=current_path,
         existing_shots=existing_shots,
-        align=False
+        align=True,
+        save_diff_path=diff_path
     )
 
-    response_shots = []
-    new_shots_saved = []
+    # Register difference image in database
+    diff_image = models.Image(
+        session_id=session_id,
+        image_type="difference",
+        file_path=diff_path,
+        metadata_json={"type": "difference_image"}
+    )
+    db.add(diff_image)
+    await db.flush()
 
+    new_shots_saved = []
     for hole in new_holes:
         shot_counter += 1
         new_shot = models.Shot(
@@ -759,7 +876,8 @@ async def fire_shot(session_id: str, db: AsyncSession = Depends(get_db)):
             y_raw=hole["y_raw"],
             diameter_px=hole["diameter_px"],
             confidence=hole["confidence"],
-            is_valid=True
+            is_valid=True,
+            detection_method=hole.get("verification_method", "opencv")
         )
         db.add(new_shot)
         await db.flush()
@@ -777,7 +895,7 @@ async def fire_shot(session_id: str, db: AsyncSession = Depends(get_db)):
 
     await db.commit()
 
-    # Construct response & broadcast over WebSocket
+    response_shots = []
     for shot, det in new_shots_saved:
         shot_data = schemas.ShotResponse(
             id=shot.id,
@@ -789,6 +907,7 @@ async def fire_shot(session_id: str, db: AsyncSession = Depends(get_db)):
             diameter_px=shot.diameter_px,
             confidence=shot.confidence,
             is_valid=shot.is_valid,
+            detection_method=shot.detection_method,
             created_at=shot.created_at,
             detection=schemas.DetectionResponse(
                 id=det.id,
@@ -807,27 +926,204 @@ async def fire_shot(session_id: str, db: AsyncSession = Depends(get_db)):
             "data": shot_data.dict()
         })
 
+    baseline_filename = os.path.basename(baseline_path)
+    baseline_url = f"/static/uploads/{baseline_filename}"
+    current_url = f"/static/uploads/{os.path.basename(current_path)}"
+    difference_url = f"/static/uploads/{diff_filename}"
+
+    # Broadcast updated images
+    await ws_manager.broadcast_to_session(session_id, {
+        "event": "CURRENT_IMAGE_UPDATED",
+        "data": {
+            "baseline_url": baseline_url,
+            "current_url": current_url,
+            "difference_url": difference_url
+        }
+    })
+
     return {
         "shots_detected": response_shots,
         "new_shots_count": len(response_shots),
-        "current_frame_url": f"/static/uploads/{file_name}?t={int(time.time())}"
+        "current_frame_url": current_url
     }
 
-def gen_camera_frames():
-    while True:
-        time.sleep(0.04) # ~25 FPS
-        frame = camera_service.get_latest_frame_jpeg()
-        if frame is not None:
-            yield (b'--frame\r\n'
-                   b'Content-Type: image/jpeg\r\n\r\n' + frame + b'\r\n')
-        else:
-            placeholder = np.zeros((480, 640, 3), dtype=np.uint8)
-            cv2.putText(placeholder, "AWAITING CAMERA CONNECT...", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
-            ret, jpeg = cv2.imencode('.jpg', placeholder)
-            if ret:
-                yield (b'--frame\r\n'
-                       b'Content-Type: image/jpeg\r\n\r\n' + jpeg.tobytes() + b'\r\n')
 
-@app.get(f"{settings.API_V1_STR}/camera/stream")
-async def get_camera_stream():
-    return StreamingResponse(gen_camera_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
+# --- Model Management, Training, & Telemetry Routes ---
+
+@app.post("/train", response_model=schemas.TrainingRunResponse)
+@app.post(f"{settings.API_V1_STR}/train", response_model=schemas.TrainingRunResponse)
+async def start_training(
+    run_in: Optional[schemas.TrainingRunCreate] = None,
+    db: AsyncSession = Depends(get_db)
+):
+    """Launches the YOLOv8s target training pipeline in the background."""
+    epochs = run_in.epochs if (run_in and run_in.epochs) else 5
+    batch_size = run_in.batch_size if (run_in and run_in.batch_size) else 8
+    img_size = run_in.img_size if (run_in and run_in.img_size) else 640
+    
+    # 1. Create a running training run database record
+    run = models.TrainingRun(
+        status="running",
+        epochs=epochs,
+        batch_size=batch_size,
+        img_size=img_size,
+        created_at=datetime.utcnow()
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+    
+    # 2. Resolve paths for the train.py script
+    base_dir = os.path.abspath(os.path.dirname(__file__))
+    root_dir = os.path.abspath(os.path.join(base_dir, "..", ".."))
+    
+    import subprocess
+    import sys
+    
+    python_exe = sys.executable
+    venv_bin = "Scripts" if os.name == "nt" else "bin"
+    venv_exe = "python.exe" if os.name == "nt" else "python"
+    local_venv = os.path.join(root_dir, "backend", "venv", venv_bin, venv_exe)
+    if os.path.exists(local_venv):
+        python_exe = local_venv
+        
+    train_script = os.path.join(root_dir, "train.py")
+    
+    cmd = [
+        python_exe,
+        train_script,
+        "--epochs", str(epochs),
+        "--batch", str(batch_size),
+        "--img-size", str(img_size),
+        "--run-id", str(run.id)
+    ]
+    
+    logger.info(f"Spawning training subprocess in background: {' '.join(cmd)}")
+    subprocess.Popen(cmd, cwd=root_dir)
+    
+    return run
+
+
+@app.get("/shots", response_model=List[schemas.ShotResponse])
+@app.get(f"{settings.API_V1_STR}/shots", response_model=List[schemas.ShotResponse])
+async def get_active_session_shots(db: AsyncSession = Depends(get_db)):
+    """Retrieves all shots for the currently active shooting session."""
+    result = await db.execute(
+        select(models.Session).where(models.Session.status == "active")
+    )
+    session = result.scalars().first()
+    if not session:
+        return []
+    return await get_session_shots(session_id=session.id, db=db)
+
+
+@app.get("/statistics", response_model=schemas.StatisticsResponse)
+@app.get(f"{settings.API_V1_STR}/statistics", response_model=schemas.StatisticsResponse)
+async def get_active_session_statistics(db: AsyncSession = Depends(get_db)):
+    """Retrieves analytics and statistics summary for the active session."""
+    result = await db.execute(
+        select(models.Session).where(models.Session.status == "active")
+    )
+    session = result.scalars().first()
+    if not session:
+        return schemas.StatisticsResponse(
+            total_shots=0,
+            average_diameter_px=0.0,
+            largest_diameter_px=0.0,
+            smallest_diameter_px=0.0,
+            last_shot_time=None,
+            session_status="inactive",
+            camera_status="offline"
+        )
+    return await get_session_statistics(session_id=session.id, db=db)
+
+
+@app.get("/models", response_model=List[schemas.ModelVersionResponse])
+@app.get(f"{settings.API_V1_STR}/models", response_model=List[schemas.ModelVersionResponse])
+async def get_all_model_versions(db: AsyncSession = Depends(get_db)):
+    """Lists all trained/available model versions."""
+    result = await db.execute(
+        select(models.ModelVersion).order_by(models.ModelVersion.created_at.desc())
+    )
+    return result.scalars().all()
+
+
+@app.get("/health")
+@app.get(f"{settings.API_V1_STR}/health")
+async def health_check():
+    """System health check showing active configurations, models, and device info."""
+    from app.services.ai_verifier import ai_verifier, YOLO_AVAILABLE
+    return {
+        "status": "healthy",
+        "timestamp": datetime.utcnow(),
+        "camera_status": "online" if camera_service.is_running else "offline",
+        "yolo_available": YOLO_AVAILABLE,
+        "active_model_path": ai_verifier.model_path if ai_verifier else None,
+        "device": ai_verifier.device if ai_verifier else "cpu"
+    }
+
+
+@app.get(f"{settings.API_V1_STR}/models/active", response_model=Optional[schemas.ModelVersionResponse])
+async def get_active_model_version(db: AsyncSession = Depends(get_db)):
+    """Retrieves details of the currently active YOLOv8s model version."""
+    # Synchronize the in-memory AI verifier active weights with the database
+    await check_and_reload_active_model(db)
+    result = await db.execute(
+        select(models.ModelVersion).where(models.ModelVersion.is_active == True)
+    )
+    return result.scalars().first()
+
+
+@app.get(f"{settings.API_V1_STR}/training/runs", response_model=List[schemas.TrainingRunResponse])
+async def get_all_training_runs(db: AsyncSession = Depends(get_db)):
+    """Lists all historical and running background training executions."""
+    result = await db.execute(
+        select(models.TrainingRun).order_by(models.TrainingRun.created_at.desc())
+    )
+    return result.scalars().all()
+
+
+@app.get("/training/dataset-stats")
+@app.get(f"{settings.API_V1_STR}/training/dataset-stats")
+async def get_dataset_stats():
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    
+    base_dir = os.path.abspath(os.path.dirname(__file__))
+    root_dir = os.path.abspath(os.path.join(base_dir, "..", ".."))
+    report_path = Path(root_dir) / "datasets" / "dataset_report.json"
+    
+    if not report_path.exists():
+        try:
+            python_exe = sys.executable
+            venv_bin = "Scripts" if os.name == "nt" else "bin"
+            venv_exe = "python.exe" if os.name == "nt" else "python"
+            local_venv = os.path.join(root_dir, "backend", "venv", venv_bin, venv_exe)
+            if os.path.exists(local_venv):
+                python_exe = local_venv
+            
+            pipeline_script = os.path.join(root_dir, "dataset_pipeline.py")
+            logger.info(f"Running dataset pipeline in background via subprocess: {python_exe} {pipeline_script}")
+            
+            res = subprocess.run([python_exe, pipeline_script], cwd=root_dir, capture_output=True, text=True)
+            if res.returncode != 0:
+                logger.error(f"Dataset pipeline subprocess failed with code {res.returncode}: {res.stderr}")
+        except Exception as e:
+            logger.error(f"Failed to run dataset pipeline on demand: {e}")
+            
+    if report_path.exists():
+        try:
+            with open(report_path, "r") as f:
+                return json.load(f)
+        except Exception as e:
+            return {"error": f"Failed to read dataset report: {e}"}
+            
+    return {
+        "total_raw_images": 0,
+        "total_valid_images": 0,
+        "split_counts": {"train": 0, "val": 0, "test": 0},
+        "class_counts": {"bullet_hole": 0, "paper_tear": 0, "false_positive": 0}
+    }
+

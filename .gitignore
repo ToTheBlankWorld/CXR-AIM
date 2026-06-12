@@ -1,36 +1,65 @@
-# Dependency directories
-node_modules/
+# ============================
+#  Python
+# ============================
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
 venv/
 .venv/
 env/
+
+# ============================
+#  Environment & secrets
+# ============================
 .env
 .env.local
 .env.*.local
 
-# Next.js build output
+# ============================
+#  Node / Next.js
+# ============================
+node_modules/
 .next/
 out/
 
-# Python cache files
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.pytest_cache/
-.mypy_cache/
-
-# Databases
+# ============================
+#  Databases (runtime state)
+# ============================
 *.db
 *.sqlite3
-!backend/data/*.db
-
-# Uploads and temporary target images
-backend/uploads/*
-!backend/uploads/.gitkeep
+/data/
 backend/data/*
 !backend/data/.gitkeep
-uploads/*
 
-# OS files
+# ============================
+#  Runtime artifacts: captures, trained models, training output
+# ============================
+/uploads/
+backend/uploads/*
+!backend/uploads/.gitkeep
+runs/
+
+# ============================
+#  Datasets & model weights (managed outside git)
+# ============================
+/dataset/
+/datasets/
+/target-dataset/
+*.pt
+*.onnx
+
+# ============================
+#  Logs & local debug output
+# ============================
+*.log
+cam_probe_*.jpg
+
+# ============================
+#  OS / IDE
+# ============================
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/

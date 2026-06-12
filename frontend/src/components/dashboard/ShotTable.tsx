@@ -51,6 +51,7 @@ export default function ShotTable() {
                 <th className="py-2 px-2">Y Coord</th>
                 <th className="py-2 px-2">Diameter</th>
                 <th className="py-2 px-2">Confidence</th>
+                <th className="py-2 px-2">Method</th>
                 <th className="py-2 px-2">Timestamp</th>
                 <th className="py-2 px-2 text-right">Action</th>
               </tr>
@@ -91,6 +92,23 @@ export default function ShotTable() {
                         }} />
                         <span>{(shot.confidence * 100).toFixed(0)}%</span>
                       </div>
+                    </td>
+                    <td className="py-3 px-2">
+                      {shot.detection_method ? (
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded border font-mono font-bold leading-none ${
+                          shot.detection_method.includes("sahi")
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                            : shot.detection_method.includes("yolov8")
+                              ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-400"
+                              : "bg-gray-500/10 border-white/10 text-gray-400"
+                        }`}>
+                          {shot.detection_method.replace("opencv+", "").toUpperCase()}
+                        </span>
+                      ) : (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-gray-400 font-mono font-bold leading-none">
+                          OPENCV
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-2 text-gray-400">
                       {formatTime(shot.created_at)}

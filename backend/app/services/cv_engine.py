@@ -1,19 +1,24 @@
+import os
 import cv2
 import numpy as np
 import logging
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional
 
 logger = logging.getLogger("app.cv_engine")
 
 class CVEngine:
     def __init__(
         self,
-        min_area: float = 15.0,      # Minimum pixel area (lowered to catch smaller holes/marker dots)
+        min_area: float = 15.0,      # Minimum pixel area; on the 1000x1000 warp a real hole is 100+ px², warp-border specks are 3-22 px²
         max_area: float = 5000.0,    # Maximum pixel area
-        min_circularity: float = 0.50, # Roundness threshold (lowered to allow irregular marker dots)
-        min_solidity: float = 0.75,    # Solidity threshold (lowered)
-        aspect_ratio_range: Tuple[float, float] = (0.5, 2.0), # Allowable stretch ratio (widened)
-        proximity_threshold_px: float = 15.0 # Max pixel distance to consider a hole as pre-existing
+        min_circularity: float = 0.30, # Roundness threshold (lowered to catch distorted holes)
+        min_solidity: float = 0.50,    # Solidity threshold (lowered to catch irregular tears)
+        aspect_ratio_range: Tuple[float, float] = (0.2, 5.0), # Allowable stretch ratio (widened for small pixel shapes)
+        proximity_threshold_px: float = 15.0, # Max pixel distance to consider a hole as pre-existing
+        border_margin_px: float = 30.0, # Candidates this close to the warp border are warp-seam artifacts, not shots
+        abs_diff_threshold: int = 25,  # Min gray-level change vs baseline to count as a new mark
+        sahi: Optional[bool] = None,
+        sahi_min_roi_size: Optional[float] = None
     ):
         self.min_area = min_area
         self.max_area = max_area
@@ -21,6 +26,69 @@ class CVEngine:
         self.min_solidity = min_solidity
         self.aspect_ratio_range = aspect_ratio_range
         self.proximity_threshold_px = proximity_threshold_px
+        self.border_margin_px = border_margin_px
+        self.abs_diff_threshold = abs_diff_threshold
+        self._exclusion_mask_cache: Dict[Tuple[str, float], np.ndarray] = {}
+        
+        # Load from config settings if not supplied
+        if sahi is None:
+            try:
+                from app.core.config import settings
+                self.sahi = getattr(settings, "SAHI_ENABLED", False)
+            except Exception:
+                self.sahi = False
+        else:
+            self.sahi = sahi
+            
+        if sahi_min_roi_size is None:
+            try:
+                from app.core.config import settings
+                self.sahi_min_roi_size = getattr(settings, "SAHI_MIN_ROI_SIZE", 32.0)
+            except Exception:
+                self.sahi_min_roi_size = 32.0
+        else:
+            self.sahi_min_roi_size = sahi_min_roi_size
+
+    def _baseline_exclusion_mask(self, baseline_path: str, gray_base: np.ndarray) -> np.ndarray:
+        """
+        Builds a mask of baseline regions where new-hole candidates are physically impossible:
+        AprilTag quads and other near-black structure. Warp jitter between the baseline and
+        after-fire rectifications produces strong diff artifacts exactly at these high-contrast
+        regions, so they get a generous halo. Cached per baseline file.
+        """
+        cache_key = None
+        try:
+            cache_key = (baseline_path, os.path.getmtime(baseline_path))
+            cached = self._exclusion_mask_cache.get(cache_key)
+            if cached is not None:
+                return cached
+        except OSError:
+            pass
+
+        halo_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+
+        # Near-black baseline structure: a new hole cannot appear where the baseline was already dark.
+        _, strong_dark = cv2.threshold(gray_base, 70, 255, cv2.THRESH_BINARY_INV)
+        mask = cv2.dilate(strong_dark, halo_kernel, iterations=1)
+
+        # Explicit AprilTag quads, in case lighting lifts a tag above the dark threshold.
+        try:
+            from app.services.apriltag_service import detect_tags
+            tag_mask = np.zeros_like(mask)
+            tags = detect_tags(gray_base)
+            for tag in tags:
+                cv2.fillConvexPoly(tag_mask, tag["corners"].astype(np.int32), 255)
+            tag_mask = cv2.dilate(tag_mask, halo_kernel, iterations=1)
+            mask = cv2.bitwise_or(mask, tag_mask)
+            logger.info(f"Baseline exclusion mask built: {len(tags)} AprilTags masked.")
+        except Exception as e:
+            logger.warning(f"AprilTag exclusion masking unavailable ({e}); using dark-region mask only.")
+
+        if cache_key is not None:
+            if len(self._exclusion_mask_cache) > 8:
+                self._exclusion_mask_cache.clear()
+            self._exclusion_mask_cache[cache_key] = mask
+        return mask
 
     def align_images(self, baseline_img: np.ndarray, current_img: np.ndarray) -> np.ndarray:
         """
@@ -74,16 +142,20 @@ class CVEngine:
         baseline_path: str, 
         current_path: str, 
         existing_shots: List[Dict[str, Any]],
-        align: bool = True
+        align: bool = True,
+        sahi: Optional[bool] = None,
+        sahi_min_roi_size: Optional[float] = None,
+        save_diff_path: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         """
-        Executes the detection pipeline:
+        Executes the hybrid detection pipeline:
         1. Loads baseline & current frame.
         2. Registers (aligns) current frame if align=True.
         3. Computes absolute difference.
         4. Thresholds & morphological cleaning.
         5. Contour-based candidate extraction.
-        6. Deduplicates against already recorded shots in the session.
+        6. Runs YOLOv8 ROI verification or SAHI sliced verification.
+        7. Deduplicates against already recorded shots in the session.
         """
         baseline_img = cv2.imread(baseline_path)
         current_img = cv2.imread(current_path)
@@ -119,23 +191,45 @@ class CVEngine:
         _, bin_curr = cv2.threshold(blur_curr, thresh_val, 255, cv2.THRESH_BINARY_INV)
 
         # Dilate the baseline markings to create a safety mask around all pre-existing target rings/lines
-        # This completely eats up any sub-pixel camera shifts or edge blur changes!
         dilation_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
         dilated_base = cv2.dilate(bin_base, dilation_kernel, iterations=1)
 
-        # Step 4: Directed binary difference: find dark spots in current that were NOT in the dilated baseline
-        diff_binary = cv2.bitwise_and(bin_curr, cv2.bitwise_not(dilated_base))
+        # Step 4: Directed binary difference: find dark spots in current that were NOT in the dilated baseline.
+        # The Otsu threshold is dominated by the black AprilTags, so faint gray holes only partially
+        # binarize through bin_curr; OR-ing in the per-pixel absolute difference recovers their full shape.
+        abs_diff = cv2.absdiff(blur_base, blur_curr)
+        _, abs_diff_bin = cv2.threshold(abs_diff, self.abs_diff_threshold, 255, cv2.THRESH_BINARY)
+        candidate_mask = cv2.bitwise_or(bin_curr, abs_diff_bin)
+        diff_binary = cv2.bitwise_and(candidate_mask, cv2.bitwise_not(dilated_base))
+
+        # Suppress AprilTag quads and near-black baseline structure (with halo): new holes
+        # cannot appear there, but warp jitter creates strong artifacts at those edges.
+        exclusion = self._baseline_exclusion_mask(baseline_path, gray_base)
+        diff_binary = cv2.bitwise_and(diff_binary, cv2.bitwise_not(exclusion))
 
         # Step 5: Morphological Operations (Opening to remove noise, Closing to fill holes)
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         cleaned = cv2.morphologyEx(diff_binary, cv2.MORPH_OPEN, kernel, iterations=1)
         cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel, iterations=1)
 
+        if save_diff_path:
+            try:
+                cv2.imwrite(save_diff_path, cleaned, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
+                logger.info(f"Saved binarized difference image to {save_diff_path}")
+            except Exception as e:
+                logger.error(f"Failed to save difference image: {e}")
+
         # Step 6: Find contours
         contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         
         new_holes = []
-        
+
+        # Determine SAHI settings for this run
+        active_sahi = self.sahi if sahi is None else sahi
+        active_sahi_min_roi_size = self.sahi_min_roi_size if sahi_min_roi_size is None else sahi_min_roi_size
+
+        img_h, img_w = cleaned.shape[:2]
+
         for c in contours:
             # Area filtering
             area = cv2.contourArea(c)
@@ -172,35 +266,65 @@ class CVEngine:
             cX = M["m10"] / M["m00"]
             cY = M["m01"] / M["m00"]
 
+            # Reject warp-seam artifacts: the two perspective warps (baseline vs current) never agree
+            # exactly at the canvas border, producing thin high-contrast slivers there.
+            if (cX < self.border_margin_px or cY < self.border_margin_px or
+                    cX > img_w - self.border_margin_px or cY > img_h - self.border_margin_px):
+                continue
+
             # Equivalent circle diameter calculation
             equiv_diameter = np.sqrt(4.0 * area / np.pi)
 
-            # Confidence calculation (average of normalized roundness & solidity metrics)
-            confidence = float((circularity + solidity) / 2.0)
-            confidence = min(max(confidence, 0.0), 1.0)
+            # CV Shape Confidence (average of normalized roundness & solidity metrics)
+            cv_confidence = float((circularity + solidity) / 2.0)
+            cv_confidence = min(max(cv_confidence, 0.0), 1.0)
 
             # Step 7: Deduplicate candidate against existing shots list
             is_new = True
             for shot in existing_shots:
                 dist = np.sqrt((cX - shot["x_raw"])**2 + (cY - shot["y_raw"])**2)
-                # If within threshold distance, this hole was already captured
                 if dist < self.proximity_threshold_px:
                     is_new = False
                     break
 
             if is_new:
+                # --- AI Verification Layer ---
+                from app.services.ai_verifier import ai_verifier
+                
+                # Check if SAHI should be applied for small candidates
+                # If sahi is enabled and equiv_diameter is below sahi_min_roi_size, we run SAHI
+                use_sahi_for_candidate = active_sahi and (equiv_diameter < active_sahi_min_roi_size)
+                
+                is_verified, ai_confidence, cls_name = ai_verifier.verify_candidate_roi(
+                    aligned_current, cX, cY, equiv_diameter, 
+                    use_sahi=use_sahi_for_candidate,
+                    circularity=circularity,
+                    solidity=solidity,
+                    aspect_ratio=aspect_ratio
+                )
+                verification_method = "opencv+" + cls_name
+
+                # Reject candidate if AI verification fails
+                if not is_verified:
+                    continue
+
+                # Blend OpenCV shapes and YOLOv8 confidence scores (70% YOLO, 30% OpenCV)
+                final_confidence = 0.7 * ai_confidence + 0.3 * cv_confidence
+                final_confidence = min(max(final_confidence, 0.0), 1.0)
+
                 # Store contour as a flat coordinate list for serialization [[x1, y1], [x2, y2], ...]
                 raw_contour_pts = [pt[0].tolist() for pt in c]
                 new_holes.append({
                     "x_raw": float(cX),
                     "y_raw": float(cY),
                     "diameter_px": float(equiv_diameter),
-                    "confidence": confidence,
+                    "confidence": final_confidence,
                     "area": float(area),
                     "circularity": float(circularity),
                     "solidity": float(solidity),
                     "aspect_ratio": float(aspect_ratio),
-                    "raw_contour": raw_contour_pts
+                    "raw_contour": raw_contour_pts,
+                    "verification_method": verification_method
                 })
 
         return new_holes

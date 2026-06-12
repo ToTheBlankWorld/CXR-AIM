@@ -15,7 +15,7 @@ export default function OverviewCards() {
 
   const cards = [
     {
-      title: "Total Shots Detected",
+      title: "Total Holes",
       value: statistics.total_shots,
       description: "Validated bullet impacts",
       icon: Target,
