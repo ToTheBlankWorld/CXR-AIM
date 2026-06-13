@@ -7,6 +7,8 @@ import LiveTargetView from "@/components/dashboard/LiveTargetView";
 import ShotTable from "@/components/dashboard/ShotTable";
 import StatsPanel from "@/components/dashboard/StatsPanel";
 import ConnectionStatus from "@/components/dashboard/ConnectionStatus";
+import ToastHost, { ToastItem, ToastVariant } from "@/components/dashboard/ToastHost";
+import { playCaptureSound, playSuccessSound, playNeutralSound, playErrorSound } from "@/lib/sound";
 import { PlusCircle, Upload, Play, Terminal, CircleCheck, AlertTriangle } from "lucide-react";
 
 export default function DashboardPage() {
@@ -49,6 +51,8 @@ export default function DashboardPage() {
   const [trainImgSize, setTrainImgSize] = useState(640);
   const [isSubmittingTrain, setIsSubmittingTrain] = useState(false);
   const [datasetStats, setDatasetStats] = useState<any>(null);
+  const [trainDevice, setTrainDevice] = useState<"auto" | "gpu" | "cpu">("auto");
+  const [deviceInfo, setDeviceInfo] = useState<{ cuda_available: boolean; gpu_name: string | null }>({ cuda_available: false, gpu_name: null });
 
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -60,10 +64,42 @@ export default function DashboardPage() {
     setLogs((prev) => [`[${time}] ${message}`, ...prev.slice(0, 20)]);
   };
 
+  // Toast + sound notification system
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const dismissToast = (id: number) => setToasts((prev) => prev.filter((t) => t.id !== id));
+  const notify = (variant: ToastVariant, title: string, message?: string) => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts((prev) => [...prev, { id, variant, title, message }]);
+    if (variant === "success") playSuccessSound();
+    else if (variant === "error") playErrorSound();
+    else if (variant === "capture") playCaptureSound();
+    else playNeutralSound();
+  };
+
   // 1. Fetch active session on mount
   useEffect(() => {
+    // Wait for the backend to be reachable before initializing. The backend can take a
+    // few extra seconds to come up (CUDA/torch init), so we retry instead of throwing.
+    async function waitForBackend(maxAttempts = 20): Promise<boolean> {
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const ping = await fetch("http://localhost:8000/api/v1/health");
+          if (ping.ok) return true;
+        } catch {
+          if (attempt === 1) addLog("Waiting for backend to come online…");
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      return false;
+    }
+
     async function initSession() {
       addLog("Initializing Shooting Target Analysis Platform...");
+      const online = await waitForBackend();
+      if (!online) {
+        addLog("Error connecting to backend API. Ensure the server is running on port 8000.");
+        return;
+      }
       try {
         const res = await fetch("http://localhost:8000/api/v1/sessions/active");
         if (res.ok) {
@@ -313,15 +349,19 @@ export default function DashboardPage() {
         setDifferenceUrl(null);
         if (data.method === "fallback") {
           addLog("⚠️ Baseline target frame captured via fallback center-crop.");
+          notify("info", "Before Fire Captured", "Baseline saved via fallback center-crop.");
         } else {
           addLog("📷 Baseline target frame captured and registered (perspective rectified).");
+          notify("capture", "Before Fire Captured", "Baseline target locked & calibrated.");
         }
       } else {
         const errorData = await res.json();
         addLog(`Capture failed: ${errorData.detail || "Server error"}`);
+        notify("error", "Before Fire Failed", errorData.detail || "Server error");
       }
     } catch (err) {
       addLog("Error executing target baseline capture.");
+      notify("error", "Before Fire Failed", "Could not reach the detection server.");
     } finally {
       setIsCapturingBeforeFire(false);
     }
@@ -331,6 +371,7 @@ export default function DashboardPage() {
     if (!activeSession || !isCameraActive || !baselineUrl) return;
     setIsDetecting(true);
     addLog("FIRED! Capturing camera frame and analyzing bullet hole impacts (After Fire)...");
+    notify("capture", "After Fire Captured", "Frame acquired — running detection...");
     try {
       const res = await fetch(`http://localhost:8000/api/v1/capture/after-fire?session_id=${activeSession.id}`, { method: "POST" });
       if (res.ok) {
@@ -344,13 +385,22 @@ export default function DashboardPage() {
         if (data.baseline_url) setBaselineUrl(data.baseline_url);
         if (data.current_url) setCurrentFrameUrl(data.current_url);
         if (data.difference_url) setDifferenceUrl(data.difference_url);
+
+        const count = data.new_shots_count ?? 0;
+        if (count > 0) {
+          notify("success", "Detection Complete", `${count} new bullet hole${count === 1 ? "" : "s"} registered.`);
+        } else {
+          notify("info", "Detection Complete", "No new bullet holes detected.");
+        }
       } else {
         const errorData = await res.json();
         addLog(`Analysis failed: ${errorData.detail || "Server error"}`);
+        notify("error", "Detection Failed", errorData.detail || "Server error");
       }
     } catch (err) {
       addLog("Error executing target detection pipeline.");
       console.error(err);
+      notify("error", "Detection Failed", "Could not reach the detection server.");
     } finally {
       setIsDetecting(false);
     }
@@ -374,6 +424,15 @@ export default function DashboardPage() {
         const data = await statsRes.json();
         setDatasetStats(data);
       }
+      const devRes = await fetch("http://localhost:8000/api/v1/training/devices");
+      if (devRes.ok) {
+        const data = await devRes.json();
+        setDeviceInfo({ cuda_available: data.cuda_available, gpu_name: data.gpu_name });
+        // If no GPU exists, never leave the selector on GPU.
+        if (!data.cuda_available) {
+          setTrainDevice((prev) => (prev === "gpu" ? "cpu" : prev));
+        }
+      }
     } catch (e) {
       console.error("Failed to fetch model telemetry:", e);
     }
@@ -388,7 +447,8 @@ export default function DashboardPage() {
   const handleLaunchTraining = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmittingTrain(true);
-    addLog(`Initiating YOLOv8s background training run (epochs=${trainEpochs}, batch=${trainBatch}, imgsz=${trainImgSize})...`);
+    const deviceLabel = trainDevice === "gpu" ? "GPU" : trainDevice === "cpu" ? "CPU" : "Auto";
+    addLog(`Initiating YOLOv8s background training run (epochs=${trainEpochs}, batch=${trainBatch}, imgsz=${trainImgSize}, device=${deviceLabel})...`);
     try {
       const res = await fetch("http://localhost:8000/api/v1/train", {
         method: "POST",
@@ -396,18 +456,23 @@ export default function DashboardPage() {
         body: JSON.stringify({
           epochs: trainEpochs,
           batch_size: trainBatch,
-          img_size: trainImgSize
+          img_size: trainImgSize,
+          device: trainDevice
         })
       });
       if (res.ok) {
         const data = await res.json();
-        addLog(`Training run spawned successfully! Job ID: ${data.id.slice(0, 8)}`);
+        addLog(`Training run spawned successfully on ${deviceLabel}! Job ID: ${data.id.slice(0, 8)}`);
+        notify("success", "Training Started", `Running on ${deviceLabel} · ${trainEpochs} epochs`);
         fetchModelData();
       } else {
-        addLog("Failed to spawn training run. Ensure backend is running and healthy.");
+        const err = await res.json().catch(() => ({}));
+        addLog(`Failed to spawn training run: ${err.detail || "backend error"}`);
+        notify("error", "Training Failed to Start", err.detail || "Ensure backend is running and healthy.");
       }
     } catch (err) {
       addLog("Error starting training run.");
+      notify("error", "Training Failed to Start", "Could not reach the backend.");
       console.error(err);
     } finally {
       setIsSubmittingTrain(false);
@@ -417,7 +482,10 @@ export default function DashboardPage() {
 
   return (
     <main className="min-h-screen flex flex-col p-4 md:p-6 lg:p-8 space-y-6">
-      
+
+      {/* Sound + alert notification host */}
+      <ToastHost toasts={toasts} onDone={dismissToast} />
+
       {/* Top Banner Header */}
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-white/5 pb-5">
         <div>
@@ -681,12 +749,45 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              {/* Compute device selector */}
+              <div className="space-y-1.5">
+                <label className="text-[9px] font-mono uppercase text-gray-500">Compute Device</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    { key: "auto", label: "AUTO", disabled: false },
+                    { key: "gpu", label: "GPU", disabled: !deviceInfo.cuda_available },
+                    { key: "cpu", label: "CPU", disabled: false },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      disabled={opt.disabled}
+                      onClick={() => setTrainDevice(opt.key)}
+                      className={`py-1.5 text-[11px] font-mono font-bold rounded border transition-all ${
+                        trainDevice === opt.key
+                          ? "bg-neon/15 border-neon text-neon"
+                          : "bg-[#030712] border-white/10 text-gray-400 hover:border-white/30"
+                      } ${opt.disabled ? "opacity-40 cursor-not-allowed" : "active:scale-[0.97]"}`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[9px] font-mono text-gray-600 leading-tight">
+                  {deviceInfo.cuda_available
+                    ? <>GPU detected: <span className="text-neon">{deviceInfo.gpu_name}</span></>
+                    : "No CUDA GPU detected — training will run on CPU."}
+                </p>
+              </div>
+
               <button
                 type="submit"
                 disabled={isSubmittingTrain}
                 className="w-full py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-mono font-bold rounded border border-cyan-500/20 active:scale-[0.98] transition-all disabled:opacity-50"
               >
-                {isSubmittingTrain ? "LAUNCHING..." : "LAUNCH YOLOv8s TRAINING RUN"}
+                {isSubmittingTrain
+                  ? "LAUNCHING..."
+                  : `LAUNCH YOLOv8s TRAINING (${trainDevice === "gpu" ? "GPU" : trainDevice === "cpu" ? "CPU" : "AUTO"})`}
               </button>
             </form>
 

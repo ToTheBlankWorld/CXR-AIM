@@ -169,11 +169,26 @@ def run_training_pipeline(epochs: int, batch: int, img_size: int, run_id: str = 
     # Mark run as running in DB
     loop.run_until_complete(update_run_db(run_id, "running", dataset_size=dataset_size))
 
-    # Determine device
-    if not device:
-        import torch
-        device = "0" if torch.cuda.is_available() else "cpu"
-    logger.info(f"Starting training on device: {device}...")
+    # Determine and normalize device choice.
+    # Accepts: None/"auto" (auto-detect), "gpu"/"cuda"/"0" (force GPU), "cpu" (force CPU).
+    import torch
+    cuda_ok = torch.cuda.is_available()
+    choice = (device or "auto").lower()
+    if choice in ("gpu", "cuda", "0"):
+        if cuda_ok:
+            device = "0"
+        else:
+            logger.warning("GPU requested but CUDA is not available. Falling back to CPU.")
+            device = "cpu"
+    elif choice == "cpu":
+        device = "cpu"
+    else:  # auto
+        device = "0" if cuda_ok else "cpu"
+
+    if device == "0":
+        logger.info(f"Starting training on GPU: {torch.cuda.get_device_name(0)} (device 0)")
+    else:
+        logger.info("Starting training on CPU.")
 
     # Define paths
     yaml_path = Path("datasets/dataset.yaml").resolve()
@@ -261,7 +276,8 @@ if __name__ == "__main__":
     parser.add_argument("--batch", type=int, default=8, help="Batch size")
     parser.add_argument("--img-size", type=int, default=640, help="Input image dimension size")
     parser.add_argument("--run-id", type=str, default=None, help="Database training run ID")
-    parser.add_argument("--device", type=str, default=None, help="Training device (cpu, 0, etc.)")
+    parser.add_argument("--device", type=str, default="auto",
+                        help="Training device: 'auto' (GPU if available), 'gpu'/'cuda'/'0' (force GPU), or 'cpu'")
     
     args = parser.parse_args()
     

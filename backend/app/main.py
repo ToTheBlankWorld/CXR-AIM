@@ -572,6 +572,18 @@ async def capture_before_fire(session_id: Optional[str] = None, db: AsyncSession
         existing_img.created_at = datetime.utcnow()
         await db.commit()
 
+    # A new baseline already contains every previously-detected hole, so all prior shot
+    # records are now stale. Clear them so After Fire only ever reports holes created
+    # *after* this baseline (matches the Before Fire -> shoot -> After Fire workflow).
+    await db.execute(
+        models.Shot.__table__.delete().where(models.Shot.session_id == session_id)
+    )
+    await db.commit()
+    await ws_manager.broadcast_to_session(session_id, {
+        "event": "SHOTS_CLEARED",
+        "data": {"reason": "new_baseline"}
+    })
+
     file_url = f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"
 
     # Broadcast updated baseline to websocket
@@ -960,7 +972,25 @@ async def start_training(
     epochs = run_in.epochs if (run_in and run_in.epochs) else 5
     batch_size = run_in.batch_size if (run_in and run_in.batch_size) else 8
     img_size = run_in.img_size if (run_in and run_in.img_size) else 640
-    
+    device_choice = (run_in.device if (run_in and run_in.device) else "auto").lower()
+
+    # Resolve the requested device to a concrete YOLO device string.
+    # "0" = first CUDA GPU, "cpu" = processor. "auto"/"gpu" fall back gracefully.
+    import torch
+    cuda_ok = torch.cuda.is_available()
+    if device_choice in ("gpu", "cuda", "0"):
+        if not cuda_ok:
+            raise HTTPException(
+                status_code=400,
+                detail="GPU requested but no CUDA-capable GPU is available. Install the CUDA build of PyTorch or choose CPU."
+            )
+        resolved_device = "0"
+    elif device_choice == "cpu":
+        resolved_device = "cpu"
+    else:  # auto
+        resolved_device = "0" if cuda_ok else "cpu"
+    logger.info(f"Training device choice '{device_choice}' resolved to '{resolved_device}' (cuda_available={cuda_ok})")
+
     # 1. Create a running training run database record
     run = models.TrainingRun(
         status="running",
@@ -995,6 +1025,7 @@ async def start_training(
         "--epochs", str(epochs),
         "--batch", str(batch_size),
         "--img-size", str(img_size),
+        "--device", resolved_device,
         "--run-id", str(run.id)
     ]
     
@@ -1048,18 +1079,43 @@ async def get_all_model_versions(db: AsyncSession = Depends(get_db)):
     return result.scalars().all()
 
 
+def _device_info():
+    """Reports which compute devices are available for training/inference."""
+    info = {"cuda_available": False, "gpu_name": None, "devices": [{"value": "cpu", "label": "CPU"}]}
+    try:
+        import torch
+        if torch.cuda.is_available():
+            name = torch.cuda.get_device_name(0)
+            info["cuda_available"] = True
+            info["gpu_name"] = name
+            info["devices"].insert(0, {"value": "gpu", "label": f"GPU — {name}"})
+    except Exception as e:
+        logger.warning(f"Device detection failed: {e}")
+    return info
+
+
+@app.get("/training/devices")
+@app.get(f"{settings.API_V1_STR}/training/devices")
+async def get_training_devices():
+    """Lists compute devices the dashboard can offer for training (CPU always, GPU if available)."""
+    return _device_info()
+
+
 @app.get("/health")
 @app.get(f"{settings.API_V1_STR}/health")
 async def health_check():
     """System health check showing active configurations, models, and device info."""
     from app.services.ai_verifier import ai_verifier, YOLO_AVAILABLE
+    dev = _device_info()
     return {
         "status": "healthy",
         "timestamp": datetime.utcnow(),
         "camera_status": "online" if camera_service.is_running else "offline",
         "yolo_available": YOLO_AVAILABLE,
         "active_model_path": ai_verifier.model_path if ai_verifier else None,
-        "device": ai_verifier.device if ai_verifier else "cpu"
+        "device": ai_verifier.device if ai_verifier else "cpu",
+        "cuda_available": dev["cuda_available"],
+        "gpu_name": dev["gpu_name"]
     }
 
 

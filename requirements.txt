@@ -13,3 +13,11 @@ ultralytics>=8.1.0
 sahi>=0.11.14
 
 pupil-apriltags>=1.0.4
+
+# --- GPU-enabled PyTorch (CUDA 12.4) ---
+# ultralytics pulls a CPU-only torch by default. To train/infer on an NVIDIA GPU,
+# install the CUDA build from the PyTorch index. If you have no NVIDIA GPU, skip the
+# --extra-index-url line below and a normal CPU torch will be used automatically.
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch>=2.6.0
+torchvision>=0.21.0

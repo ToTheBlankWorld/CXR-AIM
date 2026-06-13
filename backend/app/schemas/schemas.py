@@ -92,6 +92,8 @@ class TrainingRunCreate(BaseModel):
     epochs: Optional[int] = 50
     batch_size: Optional[int] = 8
     img_size: Optional[int] = 640
+    # "auto" -> use GPU if available else CPU; "gpu"/"0" -> force GPU; "cpu" -> force CPU
+    device: Optional[str] = "auto"
 
 class TrainingRunResponse(BaseModel):
     id: str
