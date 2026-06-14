@@ -5,7 +5,7 @@ import { useStore } from "@/store/useStore";
 import { Target, Clock, Shield, Camera } from "lucide-react";
 
 export default function OverviewCards() {
-  const { statistics, activeSession } = useStore();
+  const { statistics, activeSession, shots } = useStore();
 
   const formatTime = (timeStr: string | null) => {
     if (!timeStr) return "N/A";
@@ -13,7 +13,22 @@ export default function OverviewCards() {
     return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   };
 
+  // Aggregate score across valid shots (decimal if available, else integer)
+  const validShots = shots.filter((s) => s.is_valid && (s.score !== null && s.score !== undefined));
+  const totalScore = validShots.reduce(
+    (sum, s) => sum + (s.decimal_score ?? s.score ?? 0), 0
+  );
+  const hasScores = validShots.length > 0;
+
   const cards = [
+    {
+      title: "Total Score",
+      value: hasScores ? totalScore.toFixed(1) : "—",
+      description: hasScores ? `Across ${validShots.length} scored impact${validShots.length === 1 ? "" : "s"}` : "Awaiting scored shots",
+      icon: Target,
+      colorClass: "text-sky-400",
+      glowColor: "rgba(56, 189, 248, 0.2)"
+    },
     {
       title: "Total Holes",
       value: statistics.total_shots,
@@ -49,7 +64,7 @@ export default function OverviewCards() {
   ];
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
       {cards.map((card, idx) => {
         const Icon = card.icon;
         return (

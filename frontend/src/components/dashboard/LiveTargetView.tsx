@@ -14,11 +14,14 @@ export default function LiveTargetView() {
     baselineUrl, 
     currentFrameUrl, 
     differenceUrl,
-    activeSession, 
-    setShots, 
-    setStatistics, 
+    activeSession,
+    setShots,
+    setStatistics,
     setCurrentFrameUrl,
-    setDifferenceUrl
+    setDifferenceUrl,
+    projectedZones,
+    showZones,
+    setShowZones
   } = useStore();
 
   const [viewMode, setViewMode] = useState<ViewMode>("overlay");
@@ -139,6 +142,48 @@ export default function LiveTargetView() {
         offsetRef.current = { x: dx, y: dy };
       }
 
+      // Draw projected scoring zones (in 1000x1000 warped space, same transform as shots)
+      if (showZones && projectedZones) {
+        const warpScale = currentScale * (img.naturalWidth / (projectedZones.warped_size_px || 1000));
+        const toCanvas = (p: number[]) => [p[0] * warpScale + dx, p[1] * warpScale + dy] as [number, number];
+
+        ctx.lineWidth = isGridCell ? 0.8 : 1.2;
+        ctx.font = isGridCell ? "bold 7px monospace" : "bold 9px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        // Rectangular scoring regions
+        projectedZones.scoring_regions.forEach((region) => {
+          ctx.beginPath();
+          region.polygon.forEach((pt, i) => {
+            const [cx, cy] = toCanvas(pt);
+            if (i === 0) ctx.moveTo(cx, cy);
+            else ctx.lineTo(cx, cy);
+          });
+          ctx.closePath();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+          ctx.stroke();
+          const [lx, ly] = toCanvas(region.polygon[0]);
+          ctx.fillStyle = "rgba(56, 189, 248, 0.9)";
+          ctx.fillText(`${region.value}`, lx + 10, ly + 8);
+        });
+
+        // Concentric bullseye rings
+        projectedZones.bullseyes.forEach((b) => {
+          b.rings.forEach((ring) => {
+            ctx.beginPath();
+            ring.polygon.forEach((pt, i) => {
+              const [cx, cy] = toCanvas(pt);
+              if (i === 0) ctx.moveTo(cx, cy);
+              else ctx.lineTo(cx, cy);
+            });
+            ctx.closePath();
+            ctx.strokeStyle = ring.value === 10 ? "rgba(239, 68, 68, 0.65)" : "rgba(56, 189, 248, 0.45)";
+            ctx.stroke();
+          });
+        });
+      }
+
       shots.forEach((shot) => {
         if (!shot.is_valid) return;
 
@@ -200,6 +245,16 @@ export default function LiveTargetView() {
 
         ctx.fillStyle = "#ffffff";
         ctx.fillText(shot.shot_number.toString(), canvasX, canvasY - Math.max(radius, 4) - labelOffset);
+
+        // Score badge below the hole (decimal if available, else integer)
+        if (shot.score !== null && shot.score !== undefined) {
+          const scoreText = (shot.decimal_score !== null && shot.decimal_score !== undefined)
+            ? shot.decimal_score.toFixed(1)
+            : `${shot.score}`;
+          ctx.font = isGridCell ? "bold 7px monospace" : "bold 9px monospace";
+          ctx.fillStyle = "#38bdf8";
+          ctx.fillText(scoreText, canvasX, canvasY + Math.max(radius, 4) + labelOffset);
+        }
       });
     } else {
       // Draw Concentric Target Fallback graphic
@@ -241,7 +296,7 @@ export default function LiveTargetView() {
     } else if (viewMode === "grid") {
       drawOverlayCanvas(gridCanvasRef.current, true);
     }
-  }, [imgLoaded, shots, selectedShotId, dimensions, viewMode]);
+  }, [imgLoaded, shots, selectedShotId, dimensions, viewMode, projectedZones, showZones]);
 
   // Handle interactive hover over overlay canvas
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -294,6 +349,18 @@ export default function LiveTargetView() {
           <h3 className="text-sm font-bold font-mono tracking-wider uppercase">Image Review Station</h3>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowZones(!showZones)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded border transition text-xs font-mono ${
+              showZones
+                ? "bg-sky-950/40 border-sky-500/30 text-sky-300"
+                : "bg-white/5 border-white/5 text-gray-500 hover:text-white"
+            }`}
+            title="Toggle scoring zone overlay"
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">ZONES</span>
+          </button>
           {activeSession && shots.length > 0 && (
             <button
               onClick={handleClearShots}

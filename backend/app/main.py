@@ -25,13 +25,21 @@ from app.schemas import schemas
 from app.services.cv_engine import cv_engine
 from app.services.ws_manager import ws_manager
 from app.services.camera_service import camera_service
+from app.services import scoring_service
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Initialize SQLite/PostgreSQL schema dynamically on startup
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        
+
+    # Add any missing additive columns to pre-existing tables (scoring/target fields)
+    from app.core.database import run_additive_migrations
+    try:
+        await run_additive_migrations()
+    except Exception as e:
+        logger.error(f"Additive migration step failed (non-fatal): {e}")
+
     # Load the active model version from the database on startup
     try:
         from app.core.database import AsyncSessionLocal
@@ -87,6 +95,63 @@ async def check_and_reload_active_model(db: AsyncSession):
         logger.error(f"Failed to check and reload active model: {e}")
 
 
+# --- Scoring helpers (additive; do not affect detection) ---
+
+def apply_scoring_to_shot(shot, session) -> None:
+    """Populate scoring fields on a freshly-detected Shot using the session's target template.
+    Runs after detection; never raises (scoring_service swallows errors)."""
+    try:
+        target = scoring_service.load_target(getattr(session, "target_type", None))
+        caliber = getattr(session, "bullet_caliber", None) or 5.56
+        result = scoring_service.score_warped_shot(
+            x_warped=shot.x_raw,
+            y_warped=shot.y_raw,
+            diameter_px_warped=shot.diameter_px,
+            target=target,
+            bullet_caliber_mm=caliber,
+        )
+        for key, value in result.items():
+            setattr(shot, key, value)
+    except Exception as e:
+        logger.error(f"apply_scoring_to_shot failed: {e}")
+
+
+def build_shot_response(shot, det) -> schemas.ShotResponse:
+    """Builds a ShotResponse including scoring fields, from a Shot (+ optional Detection)."""
+    return schemas.ShotResponse(
+        id=shot.id,
+        session_id=shot.session_id,
+        image_id=shot.image_id,
+        shot_number=shot.shot_number,
+        x_raw=shot.x_raw,
+        y_raw=shot.y_raw,
+        x_calibrated=shot.x_calibrated,
+        y_calibrated=shot.y_calibrated,
+        diameter_px=shot.diameter_px,
+        diameter_mm=shot.diameter_mm,
+        confidence=shot.confidence,
+        is_valid=shot.is_valid,
+        detection_method=shot.detection_method,
+        score=shot.score,
+        decimal_score=shot.decimal_score,
+        nearest_ring_value=shot.nearest_ring_value,
+        distance_to_nearest_ring_mm=shot.distance_to_nearest_ring_mm,
+        bullseye_id=shot.bullseye_id,
+        distance_to_center_mm=shot.distance_to_center_mm,
+        boundary_status=shot.boundary_status,
+        localization_error_mm=shot.localization_error_mm,
+        created_at=shot.created_at,
+        detection=schemas.DetectionResponse(
+            id=det.id,
+            area=det.area,
+            circularity=det.circularity,
+            solidity=det.solidity,
+            aspect_ratio=det.aspect_ratio,
+            raw_contour=det.raw_contour,
+        ) if det else None,
+    )
+
+
 # --- HTTP Endpoints ---
 
 @app.post(f"{settings.API_V1_STR}/sessions", response_model=schemas.SessionResponse)
@@ -109,12 +174,79 @@ async def create_session(session_in: schemas.SessionCreate, db: AsyncSession = D
     session = models.Session(
         name=session_in.name,
         description=session_in.description,
-        status="active"
+        status="active",
+        target_type=session_in.target_type or "figure_11",
+        bullet_caliber=session_in.bullet_caliber or 5.56
     )
     db.add(session)
     await db.commit()
     await db.refresh(session)
     return session
+
+
+# --- Target configuration & scoring endpoints ---
+
+@app.get(f"{settings.API_V1_STR}/targets")
+async def list_targets():
+    """Lists available target templates for the scoring/settings panel."""
+    return scoring_service.list_targets()
+
+
+@app.get(f"{settings.API_V1_STR}/targets/{{target_id}}")
+async def get_target(target_id: str):
+    """Returns the full JSON definition of a target template."""
+    data = scoring_service.get_target_raw(target_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Target configuration not found")
+    return data
+
+
+@app.post(f"{settings.API_V1_STR}/targets")
+async def create_target(target_data: dict):
+    """Creates/saves a target template JSON (optional base64 preview image)."""
+    try:
+        return scoring_service.create_target(target_data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to write target config: {e}")
+
+
+@app.put(f"{settings.API_V1_STR}/sessions/{{session_id}}/target", response_model=schemas.SessionResponse)
+async def update_session_target(
+    session_id: str,
+    update_in: schemas.SessionTargetUpdate,
+    db: AsyncSession = Depends(get_db)
+):
+    """Sets the scoring target template and/or bullet caliber for a session."""
+    result = await db.execute(select(models.Session).where(models.Session.id == session_id))
+    session = result.scalars().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if update_in.target_type is not None:
+        session.target_type = update_in.target_type
+    if update_in.bullet_caliber is not None:
+        session.bullet_caliber = update_in.bullet_caliber
+    session.updated_at = datetime.utcnow()
+    await db.commit()
+    await db.refresh(session)
+    return session
+
+
+@app.get(f"{settings.API_V1_STR}/sessions/{{session_id}}/projected-zones")
+async def get_projected_zones(session_id: str, db: AsyncSession = Depends(get_db)):
+    """Returns the session's target scoring geometry projected into 1000x1000 warped-pixel
+    coordinates so the dashboard can overlay it on the warped target view."""
+    result = await db.execute(select(models.Session).where(models.Session.id == session_id))
+    session = result.scalars().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    try:
+        target = scoring_service.load_target(getattr(session, "target_type", None))
+        return scoring_service.compute_projected_zones(target)
+    except Exception as e:
+        logger.error(f"Failed to compute projected zones: {e}")
+        return {"warped_size_px": 1000.0, "target_name": None, "scoring_regions": [], "bullseyes": []}
 
 
 @app.get(f"{settings.API_V1_STR}/sessions/active", response_model=Optional[schemas.SessionResponse])
@@ -298,6 +430,9 @@ async def run_detection(
         db.add(new_shot)
         await db.flush() # Generate new_shot.id
 
+        # Score the shot against the session's target template (additive; never blocks)
+        apply_scoring_to_shot(new_shot, session)
+
         new_detection_record = models.Detection(
             shot_id=new_shot.id,
             area=detection["area"],
@@ -307,7 +442,7 @@ async def run_detection(
             raw_contour=detection["raw_contour"]
         )
         db.add(new_detection_record)
-        
+
         # Keep reference to shape contour in response payload
         new_shots_saved.append((new_shot, new_detection_record))
 
@@ -316,27 +451,7 @@ async def run_detection(
     # 7. Construct response list & WebSocket broadcasts
     response_shots = []
     for shot, det in new_shots_saved:
-        shot_data = schemas.ShotResponse(
-            id=shot.id,
-            session_id=shot.session_id,
-            image_id=shot.image_id,
-            shot_number=shot.shot_number,
-            x_raw=shot.x_raw,
-            y_raw=shot.y_raw,
-            diameter_px=shot.diameter_px,
-            confidence=shot.confidence,
-            is_valid=shot.is_valid,
-            detection_method=shot.detection_method,
-            created_at=shot.created_at,
-            detection=schemas.DetectionResponse(
-                id=det.id,
-                area=det.area,
-                circularity=det.circularity,
-                solidity=det.solidity,
-                aspect_ratio=det.aspect_ratio,
-                raw_contour=det.raw_contour
-            )
-        )
+        shot_data = build_shot_response(shot, det)
         response_shots.append(shot_data)
 
         # Broadcast each shot to live UI clients immediately
@@ -716,6 +831,9 @@ async def capture_after_fire(session_id: Optional[str] = None, db: AsyncSession 
         db.add(new_shot)
         await db.flush()
 
+        # Score the shot against the session's target template (additive; never blocks)
+        apply_scoring_to_shot(new_shot, session)
+
         new_detection_record = models.Detection(
             shot_id=new_shot.id,
             area=detection["area"],
@@ -731,27 +849,7 @@ async def capture_after_fire(session_id: Optional[str] = None, db: AsyncSession 
 
     response_shots = []
     for shot, det in new_shots_saved:
-        shot_data = schemas.ShotResponse(
-            id=shot.id,
-            session_id=shot.session_id,
-            image_id=shot.image_id,
-            shot_number=shot.shot_number,
-            x_raw=shot.x_raw,
-            y_raw=shot.y_raw,
-            diameter_px=shot.diameter_px,
-            confidence=shot.confidence,
-            is_valid=shot.is_valid,
-            detection_method=shot.detection_method,
-            created_at=shot.created_at,
-            detection=schemas.DetectionResponse(
-                id=det.id,
-                area=det.area,
-                circularity=det.circularity,
-                solidity=det.solidity,
-                aspect_ratio=det.aspect_ratio,
-                raw_contour=det.raw_contour
-            )
-        )
+        shot_data = build_shot_response(shot, det)
         response_shots.append(shot_data)
 
         # Broadcast each shot to live UI clients immediately
@@ -894,6 +992,9 @@ async def run_detect(session_id: Optional[str] = None, db: AsyncSession = Depend
         db.add(new_shot)
         await db.flush()
 
+        # Score the shot against the session's target template (additive; never blocks)
+        apply_scoring_to_shot(new_shot, session)
+
         new_det = models.Detection(
             shot_id=new_shot.id,
             area=hole["area"],
@@ -909,27 +1010,7 @@ async def run_detect(session_id: Optional[str] = None, db: AsyncSession = Depend
 
     response_shots = []
     for shot, det in new_shots_saved:
-        shot_data = schemas.ShotResponse(
-            id=shot.id,
-            session_id=shot.session_id,
-            image_id=shot.image_id,
-            shot_number=shot.shot_number,
-            x_raw=shot.x_raw,
-            y_raw=shot.y_raw,
-            diameter_px=shot.diameter_px,
-            confidence=shot.confidence,
-            is_valid=shot.is_valid,
-            detection_method=shot.detection_method,
-            created_at=shot.created_at,
-            detection=schemas.DetectionResponse(
-                id=det.id,
-                area=det.area,
-                circularity=det.circularity,
-                solidity=det.solidity,
-                aspect_ratio=det.aspect_ratio,
-                raw_contour=det.raw_contour
-            )
-        )
+        shot_data = build_shot_response(shot, det)
         response_shots.append(shot_data)
 
         # Broadcast event

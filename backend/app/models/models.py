@@ -16,6 +16,10 @@ class Session(Base):
     status = Column(String(50), nullable=False, default="active") # active, completed, paused
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    # Target template + caliber for scoring (ported from PILSS). Nullable/defaulted so
+    # existing detection flows are unaffected when scoring is not configured.
+    target_type = Column(String(50), nullable=True, default="figure_11")
+    bullet_caliber = Column(Float, nullable=True, default=5.56)
 
     images = relationship("Image", back_populates="session", cascade="all, delete-orphan")
     shots = relationship("Shot", back_populates="session", cascade="all, delete-orphan")
@@ -49,6 +53,15 @@ class Shot(Base):
     confidence = Column(Float, nullable=False, default=1.0)
     is_valid = Column(Boolean, default=True, nullable=False)
     detection_method = Column(String(50), nullable=True)
+    # --- Scoring fields (ported from PILSS; populated after detection, nullable) ---
+    score = Column(Integer, nullable=True)
+    decimal_score = Column(Float, nullable=True)
+    nearest_ring_value = Column(Integer, nullable=True)
+    distance_to_nearest_ring_mm = Column(Float, nullable=True)
+    bullseye_id = Column(Integer, nullable=True)
+    distance_to_center_mm = Column(Float, nullable=True)
+    boundary_status = Column(String(50), nullable=True)
+    localization_error_mm = Column(Float, nullable=True, default=0.0)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     session = relationship("Session", back_populates="shots")

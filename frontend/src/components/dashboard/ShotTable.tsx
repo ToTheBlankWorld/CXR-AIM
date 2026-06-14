@@ -47,6 +47,7 @@ export default function ShotTable() {
             <thead>
               <tr className="border-b border-white/5 text-gray-400 uppercase text-[10px] pb-2">
                 <th className="py-2 px-1">Shot</th>
+                <th className="py-2 px-2">Score</th>
                 <th className="py-2 px-2">X Coord</th>
                 <th className="py-2 px-2">Y Coord</th>
                 <th className="py-2 px-2">Diameter</th>
@@ -75,6 +76,22 @@ export default function ShotTable() {
                   >
                     <td className="py-3 px-1 font-bold">
                       #{shot.shot_number}
+                    </td>
+                    <td className="py-3 px-2">
+                      {shot.score !== null && shot.score !== undefined ? (
+                        <span className="inline-flex items-center gap-1">
+                          <span className="text-sky-400 font-bold text-sm">
+                            {shot.decimal_score !== null && shot.decimal_score !== undefined
+                              ? shot.decimal_score.toFixed(1)
+                              : shot.score}
+                          </span>
+                          {shot.boundary_status === "review_required" && (
+                            <span title="Line-break — review recommended" className="text-amber-400 text-[9px]">⚠</span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-gray-600">—</span>
+                      )}
                     </td>
                     <td className="py-3 px-2">
                       {shot.x_raw.toFixed(1)}px

@@ -7,16 +7,23 @@ class SessionBase(BaseModel):
     description: Optional[str] = None
 
 class SessionCreate(SessionBase):
-    pass
+    target_type: Optional[str] = "figure_11"
+    bullet_caliber: Optional[float] = 5.56
 
 class SessionResponse(SessionBase):
     id: str
     status: str
     created_at: datetime
     updated_at: datetime
+    target_type: Optional[str] = None
+    bullet_caliber: Optional[float] = None
 
     class Config:
         from_attributes = True
+
+class SessionTargetUpdate(BaseModel):
+    target_type: Optional[str] = None
+    bullet_caliber: Optional[float] = None
 
 class ImageResponse(BaseModel):
     id: str
@@ -54,6 +61,15 @@ class ShotResponse(BaseModel):
     confidence: float
     is_valid: bool
     detection_method: Optional[str] = None
+    # --- Scoring fields (populated after detection) ---
+    score: Optional[int] = None
+    decimal_score: Optional[float] = None
+    nearest_ring_value: Optional[int] = None
+    distance_to_nearest_ring_mm: Optional[float] = None
+    bullseye_id: Optional[int] = None
+    distance_to_center_mm: Optional[float] = None
+    boundary_status: Optional[str] = None
+    localization_error_mm: Optional[float] = None
     created_at: datetime
     detection: Optional[DetectionResponse] = None
 

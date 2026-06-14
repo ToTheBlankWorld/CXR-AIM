@@ -6,6 +6,7 @@ import OverviewCards from "@/components/dashboard/OverviewCards";
 import LiveTargetView from "@/components/dashboard/LiveTargetView";
 import ShotTable from "@/components/dashboard/ShotTable";
 import StatsPanel from "@/components/dashboard/StatsPanel";
+import TargetSettings from "@/components/dashboard/TargetSettings";
 import ConnectionStatus from "@/components/dashboard/ConnectionStatus";
 import ToastHost, { ToastItem, ToastVariant } from "@/components/dashboard/ToastHost";
 import { playCaptureSound, playSuccessSound, playNeutralSound, playErrorSound } from "@/lib/sound";
@@ -433,8 +434,9 @@ export default function DashboardPage() {
           setTrainDevice((prev) => (prev === "gpu" ? "cpu" : prev));
         }
       }
-    } catch (e) {
-      console.error("Failed to fetch model telemetry:", e);
+    } catch {
+      // Network error usually means the backend is still starting up (CUDA/model load).
+      // This polls every few seconds, so silently ignore transient failures.
     }
   };
 
@@ -522,6 +524,9 @@ export default function DashboardPage() {
         {/* Left Column: Visualizer & Calibration Control */}
         <div className="xl:col-span-5 flex flex-col gap-6">
           <LiveTargetView />
+
+          {/* Target template & scoring configuration */}
+          <TargetSettings />
 
           {/* Live Camera Section */}
           <div className="glass-panel p-6">

@@ -30,3 +30,45 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
         finally:
             await session.close()
+
+
+# Columns added after the initial schema. Since the project uses create_all (no Alembic),
+# existing databases miss these — we add them idempotently on startup. New databases get
+# them from the models directly, so these ALTERs simply no-op there.
+_ADDITIVE_COLUMNS = {
+    "sessions": [
+        ("target_type", "VARCHAR(50) DEFAULT 'figure_11'"),
+        ("bullet_caliber", "FLOAT DEFAULT 5.56"),
+    ],
+    "shots": [
+        ("score", "INTEGER"),
+        ("decimal_score", "FLOAT"),
+        ("nearest_ring_value", "INTEGER"),
+        ("distance_to_nearest_ring_mm", "FLOAT"),
+        ("bullseye_id", "INTEGER"),
+        ("distance_to_center_mm", "FLOAT"),
+        ("boundary_status", "VARCHAR(50)"),
+        ("localization_error_mm", "FLOAT DEFAULT 0.0"),
+    ],
+}
+
+
+async def run_additive_migrations():
+    """Add any missing additive columns to existing SQLite tables (safe + idempotent)."""
+    from sqlalchemy import text
+    async with engine.begin() as conn:
+        for table, columns in _ADDITIVE_COLUMNS.items():
+            try:
+                rows = await conn.exec_driver_sql(f"PRAGMA table_info({table})")
+                existing = {r[1] for r in rows.fetchall()}
+            except Exception:
+                # Table doesn't exist yet (fresh DB) — create_all will handle it.
+                continue
+            for col_name, col_def in columns:
+                if col_name not in existing:
+                    try:
+                        await conn.exec_driver_sql(
+                            f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"
+                        )
+                    except Exception:
+                        pass

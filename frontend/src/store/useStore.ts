@@ -23,8 +23,36 @@ export interface Shot {
   confidence: number;
   is_valid: boolean;
   detection_method?: string | null;
+  // Scoring fields (populated after detection)
+  score?: number | null;
+  decimal_score?: number | null;
+  nearest_ring_value?: number | null;
+  distance_to_nearest_ring_mm?: number | null;
+  bullseye_id?: number | null;
+  distance_to_center_mm?: number | null;
+  boundary_status?: string | null;
+  localization_error_mm?: number | null;
   created_at: string;
   detection?: Detection | null;
+}
+
+export interface TargetSummary {
+  id: string;
+  name: string;
+  width_mm: number;
+  height_mm: number;
+  bullet_compatibility: string[];
+  decimal_scoring_supported: boolean;
+  has_rings: boolean;
+  has_zones: boolean;
+  preview_url: string | null;
+}
+
+export interface ProjectedZones {
+  warped_size_px: number;
+  target_name: string | null;
+  scoring_regions: { id: number; name: string | null; value: number; polygon: number[][] }[];
+  bullseyes: { id: number; center_pixel: number[]; rings: { value: number; outer_radius_mm: number; polygon: number[][] }[] }[];
 }
 
 export interface Session {
@@ -34,6 +62,8 @@ export interface Session {
   status: string;
   created_at: string;
   updated_at: string;
+  target_type?: string | null;
+  bullet_caliber?: number | null;
 }
 
 export interface Statistics {
@@ -56,7 +86,13 @@ interface PlatformState {
   currentFrameUrl: string | null;
   differenceUrl: string | null;
   activeModel: any | null;
-  
+  targets: TargetSummary[];
+  projectedZones: ProjectedZones | null;
+  showZones: boolean;
+
+  setTargets: (targets: TargetSummary[]) => void;
+  setProjectedZones: (zones: ProjectedZones | null) => void;
+  setShowZones: (show: boolean) => void;
   setActiveSession: (session: Session | null) => void;
   setWsStatus: (status: "connected" | "disconnected" | "connecting") => void;
   setShots: (shots: Shot[]) => void;
@@ -90,7 +126,13 @@ export const useStore = create<PlatformState>((set) => ({
   currentFrameUrl: null,
   differenceUrl: null,
   activeModel: null,
+  targets: [],
+  projectedZones: null,
+  showZones: true,
 
+  setTargets: (targets) => set({ targets }),
+  setProjectedZones: (projectedZones) => set({ projectedZones }),
+  setShowZones: (showZones) => set({ showZones }),
   setActiveSession: (session) => set({ activeSession: session }),
   setWsStatus: (status) => set({ wsStatus: status }),
   setShots: (shots) => set({ shots }),
@@ -134,6 +176,7 @@ export const useStore = create<PlatformState>((set) => ({
     baselineUrl: null,
     currentFrameUrl: null,
     differenceUrl: null,
-    activeModel: null
+    activeModel: null,
+    projectedZones: null
   })
 }));
