@@ -138,7 +138,7 @@ def parse_metrics_csv(results_csv_path: Path) -> dict:
         
     return metrics
 
-def run_training_pipeline(epochs: int, batch: int, img_size: int, run_id: str = None, device: str = None):
+def run_training_pipeline(epochs: int, batch: int, img_size: int, run_id: str = None, device: str = None, workers: int = 4):
     if not YOLO_AVAILABLE:
         raise ImportError("ultralytics YOLO package is required to run training.")
 
@@ -210,7 +210,7 @@ def run_training_pipeline(epochs: int, batch: int, img_size: int, run_id: str = 
         # Save results inside backend/uploads/models/<run_name>
         # 3. Train
         # Save results inside backend/uploads/models/<run_name>
-        logger.info(f"Launching YOLOv8 training loop (epochs={epochs}, batch={batch}, imgsz={img_size})...")
+        logger.info(f"Launching YOLOv8 training loop (epochs={epochs}, batch={batch}, imgsz={img_size}, workers={workers})...")
         results = model.train(
             data=str(yaml_path),
             epochs=epochs,
@@ -220,7 +220,9 @@ def run_training_pipeline(epochs: int, batch: int, img_size: int, run_id: str = 
             project=str(project_dir.resolve()),
             name=run_name,
             verbose=True,
-            val=True
+            val=True,
+            workers=workers,  # fewer parallel image decoders -> avoids host RAM OOM on high-res photos
+            cache=False       # never cache full-res images in RAM
         )
 
         logger.info("Training complete. Collecting artifacts...")
@@ -278,14 +280,17 @@ if __name__ == "__main__":
     parser.add_argument("--run-id", type=str, default=None, help="Database training run ID")
     parser.add_argument("--device", type=str, default="auto",
                         help="Training device: 'auto' (GPU if available), 'gpu'/'cuda'/'0' (force GPU), or 'cpu'")
-    
+    parser.add_argument("--workers", type=int, default=4,
+                        help="Dataloader workers. Lower this (e.g. 2) if you hit out-of-memory on high-res images.")
+
     args = parser.parse_args()
-    
+
     # Run the main training procedure
     run_training_pipeline(
         epochs=args.epochs,
         batch=args.batch,
         img_size=args.img_size,
         run_id=args.run_id,
-        device=args.device
+        device=args.device,
+        workers=args.workers
     )

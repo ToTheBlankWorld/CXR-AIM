@@ -148,7 +148,7 @@ export default function LiveTargetView() {
         const toCanvas = (p: number[]) => [p[0] * warpScale + dx, p[1] * warpScale + dy] as [number, number];
 
         ctx.lineWidth = isGridCell ? 0.8 : 1.2;
-        ctx.font = isGridCell ? "bold 7px monospace" : "bold 9px monospace";
+        ctx.font = isGridCell ? "bold 9px Inter, system-ui, sans-serif" : "bold 11px Inter, system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
 
@@ -229,7 +229,7 @@ export default function LiveTargetView() {
 
         // Draw shot label
         ctx.fillStyle = "#ffffff";
-        ctx.font = isGridCell ? "bold 8px monospace" : "bold 10px monospace";
+        ctx.font = isGridCell ? "bold 10px Inter, system-ui, sans-serif" : "bold 12px Inter, system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         
@@ -251,7 +251,7 @@ export default function LiveTargetView() {
           const scoreText = (shot.decimal_score !== null && shot.decimal_score !== undefined)
             ? shot.decimal_score.toFixed(1)
             : `${shot.score}`;
-          ctx.font = isGridCell ? "bold 7px monospace" : "bold 9px monospace";
+          ctx.font = isGridCell ? "bold 9px Inter, system-ui, sans-serif" : "bold 11px Inter, system-ui, sans-serif";
           ctx.fillStyle = "#38bdf8";
           ctx.fillText(scoreText, canvasX, canvasY + Math.max(radius, 4) + labelOffset);
         }
@@ -387,7 +387,7 @@ export default function LiveTargetView() {
             <button
               key={tab.mode}
               onClick={() => setViewMode(tab.mode)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[10px] sm:text-xs font-mono font-bold transition-all duration-150 ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] sm:text-xs font-mono font-bold transition-all duration-150 ${
                 isActive 
                   ? "bg-neon text-[#030712] shadow-lg shadow-neon/15"
                   : "text-gray-400 hover:text-white hover:bg-white/5"
@@ -418,10 +418,10 @@ export default function LiveTargetView() {
               ) : (
                 <div className="flex flex-col items-center justify-center text-center p-2">
                   <ImageIcon className="w-6 h-6 text-gray-600 mb-1" />
-                  <span className="text-[9px] font-mono text-gray-500">AWAITING BASELINE</span>
+                  <span className="text-[11px] font-mono text-gray-500">AWAITING BASELINE</span>
                 </div>
               )}
-              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[8px] font-mono text-gray-400 group-hover:text-white transition">
+              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[10px] font-mono text-gray-400 group-hover:text-white transition">
                 1. BASELINE REFERENCE
               </div>
             </div>
@@ -437,10 +437,10 @@ export default function LiveTargetView() {
               ) : (
                 <div className="flex flex-col items-center justify-center text-center p-2">
                   <Eye className="w-6 h-6 text-gray-600 mb-1" />
-                  <span className="text-[9px] font-mono text-gray-500">AWAITING POST-FIRE</span>
+                  <span className="text-[11px] font-mono text-gray-500">AWAITING POST-FIRE</span>
                 </div>
               )}
-              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[8px] font-mono text-gray-400 group-hover:text-white transition">
+              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[10px] font-mono text-gray-400 group-hover:text-white transition">
                 2. CURRENT (POST-FIRE)
               </div>
             </div>
@@ -456,10 +456,10 @@ export default function LiveTargetView() {
               ) : (
                 <div className="flex flex-col items-center justify-center text-center p-2">
                   <Binary className="w-6 h-6 text-gray-600 mb-1" />
-                  <span className="text-[9px] font-mono text-gray-500">AWAITING DIFFERENCE</span>
+                  <span className="text-[11px] font-mono text-gray-500">AWAITING DIFFERENCE</span>
                 </div>
               )}
-              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[8px] font-mono text-gray-400 group-hover:text-white transition">
+              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[10px] font-mono text-gray-400 group-hover:text-white transition">
                 3. CV DIFFERENCE MAP
               </div>
             </div>
@@ -472,7 +472,7 @@ export default function LiveTargetView() {
                 height={dimensions.height / 2}
                 className="max-w-full max-h-full object-contain"
               />
-              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[8px] font-mono text-gray-400 group-hover:text-white transition">
+              <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-black/70 border border-white/10 rounded text-[10px] font-mono text-gray-400 group-hover:text-white transition">
                 4. DETECTION OVERLAY
               </div>
             </div>
@@ -556,7 +556,7 @@ export default function LiveTargetView() {
       </div>
 
       {/* Footer dimension details */}
-      <div className="w-full flex justify-between items-center text-[10px] text-gray-500 font-mono pt-2 border-t border-white/5">
+      <div className="w-full flex justify-between items-center text-[12px] text-gray-500 font-mono pt-2 border-t border-white/5">
         <span>RESOLUTION: {imageRef.current ? `${imageRef.current.naturalWidth}x${imageRef.current.naturalHeight}px` : "N/A"}</span>
         <span>VIEW MODE: {viewMode.toUpperCase()}</span>
       </div>

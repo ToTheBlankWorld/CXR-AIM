@@ -79,7 +79,7 @@ export default function StatsPanel() {
         <div className="flex justify-between items-center bg-white/2 border border-white/5 p-3.5 rounded-lg">
           <div className="flex items-center gap-2.5">
             <ShieldAlert className="w-4 h-4 text-neon" />
-            <div className="text-[10px] font-mono leading-none">
+            <div className="text-[12px] font-mono leading-none">
               <p className="text-gray-400 uppercase font-bold">Active YOLO Model</p>
               <p className="text-gray-500 mt-1">Verification weights</p>
             </div>

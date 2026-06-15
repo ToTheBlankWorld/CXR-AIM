@@ -496,7 +496,7 @@ export default function DashboardPage() {
             <h1 className="text-xl md:text-2xl font-bold font-mono tracking-wider uppercase text-white">
               CXR-AIM Platform
             </h1>
-            <span className="text-[10px] px-2 py-0.5 border border-white/10 rounded-full font-mono bg-white/5 text-gray-400">
+            <span className="text-[12px] px-2 py-0.5 border border-white/10 rounded-full font-mono bg-white/5 text-gray-400">
               v1.0.0
             </span>
           </div>
@@ -546,7 +546,7 @@ export default function DashboardPage() {
                 {/* Camera Source Selector */}
                 <div className="flex gap-2 items-end">
                   <div className="flex-1 space-y-1">
-                    <label className="text-[9px] font-mono uppercase text-gray-500">Camera Source (Index or IP URL)</label>
+                    <label className="text-[11px] font-mono uppercase text-gray-500">Camera Source (Index or IP URL)</label>
                     <input
                       type="text"
                       placeholder="e.g. 0 (webcam) or http://192.168.1.100:8080/video"
@@ -576,7 +576,7 @@ export default function DashboardPage() {
                       alt="Camera Video Stream Feed"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/60 rounded text-[9px] font-mono text-neon border border-neon/20 animate-pulse">
+                    <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/60 rounded text-[11px] font-mono text-neon border border-neon/20 animate-pulse">
                       LIVE FEED
                     </div>
                   </div>
@@ -599,11 +599,11 @@ export default function DashboardPage() {
                       <h4 className="text-xs font-bold font-mono uppercase tracking-wider mb-1 text-blue-400">
                         Before Fire
                       </h4>
-                      <p className="text-[9px] text-gray-500 leading-tight">
+                      <p className="text-[11px] text-gray-500 leading-tight">
                         Capture pristine reference target baseline image before shooting.
                       </p>
                     </div>
-                    <span className="text-[10px] font-mono font-bold px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded">
+                    <span className="text-[12px] font-mono font-bold px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded">
                       {isCapturingBeforeFire ? "CAPTURING..." : "📷 BEFORE FIRE"}
                     </span>
                   </button>
@@ -622,11 +622,11 @@ export default function DashboardPage() {
                       <h4 className="text-xs font-bold font-mono uppercase tracking-wider mb-1 text-red-400">
                         After Fire
                       </h4>
-                      <p className="text-[9px] text-gray-500 leading-tight">
+                      <p className="text-[11px] text-gray-500 leading-tight">
                         Capture post-fire target, compute differences, and extract bullet holes.
                       </p>
                     </div>
-                    <span className="text-[10px] font-mono font-bold px-3 py-1 bg-red-600 hover:bg-red-500 text-white rounded">
+                    <span className="text-[12px] font-mono font-bold px-3 py-1 bg-red-600 hover:bg-red-500 text-white rounded">
                       {isDetecting ? "ANALYZING..." : "🔥 AFTER FIRE"}
                     </span>
                   </button>
@@ -646,11 +646,11 @@ export default function DashboardPage() {
 
             {/* Dataset Statistics */}
             <div className="bg-white/2 border border-white/5 rounded-lg p-4 mb-4 space-y-3">
-              <div className="text-[10px] font-mono font-bold text-gray-400 uppercase tracking-wider pb-1.5 border-b border-white/5 flex justify-between items-center">
+              <div className="text-[12px] font-mono font-bold text-gray-400 uppercase tracking-wider pb-1.5 border-b border-white/5 flex justify-between items-center">
                 <span>Dataset Statistics</span>
-                <span className="text-[8px] text-neon font-bold tracking-normal bg-neon/15 px-1.5 py-0.5 rounded leading-none">AUTO_SYNC</span>
+                <span className="text-[10px] text-neon font-bold tracking-normal bg-neon/15 px-1.5 py-0.5 rounded leading-none">AUTO_SYNC</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
+              <div className="grid grid-cols-2 gap-2 text-[12px] font-mono">
                 <div>
                   <span className="text-gray-500">RAW IMAGES:</span>
                   <span className="text-white font-bold ml-1.5">{datasetStats?.total_raw_images ?? 0}</span>
@@ -660,7 +660,7 @@ export default function DashboardPage() {
                   <span className="text-white font-bold ml-1.5">{datasetStats?.total_valid_images ?? 0}</span>
                 </div>
               </div>
-              <div className="text-[9px] font-mono bg-[#030712] p-2 border border-white/5 rounded space-y-1.5">
+              <div className="text-[11px] font-mono bg-[#030712] p-2 border border-white/5 rounded space-y-1.5">
                 <div className="flex justify-between text-gray-400">
                   <span>PARTITION SPLIT:</span>
                   <span className="text-white font-bold">
@@ -679,11 +679,11 @@ export default function DashboardPage() {
               <div className="flex justify-between items-center text-xs font-mono">
                 <span className="text-gray-400">ACTIVE MODEL:</span>
                 {activeModel ? (
-                  <span className="text-emerald-400 font-bold px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 rounded text-[10px]">
+                  <span className="text-emerald-400 font-bold px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 rounded text-[12px]">
                     {activeModel.version_str}
                   </span>
                 ) : (
-                  <span className="text-amber-500 font-bold px-2 py-0.5 bg-amber-500/10 border border-amber-500/20 rounded text-[10px]">
+                  <span className="text-amber-500 font-bold px-2 py-0.5 bg-amber-500/10 border border-amber-500/20 rounded text-[12px]">
                     yolov8s.pt (Default)
                   </span>
                 )}
@@ -692,24 +692,24 @@ export default function DashboardPage() {
               {activeModel ? (
                 <div className="grid grid-cols-4 gap-2 pt-2 border-t border-white/5 text-center">
                   <div className="space-y-0.5">
-                    <div className="text-[9px] font-mono text-gray-500">PRECISION</div>
+                    <div className="text-[11px] font-mono text-gray-500">PRECISION</div>
                     <div className="text-xs font-bold font-mono text-white">{(activeModel.precision * 100).toFixed(1)}%</div>
                   </div>
                   <div className="space-y-0.5">
-                    <div className="text-[9px] font-mono text-gray-500">RECALL</div>
+                    <div className="text-[11px] font-mono text-gray-500">RECALL</div>
                     <div className="text-xs font-bold font-mono text-white">{(activeModel.recall * 100).toFixed(1)}%</div>
                   </div>
                   <div className="space-y-0.5">
-                    <div className="text-[9px] font-mono text-gray-500">mAP50</div>
+                    <div className="text-[11px] font-mono text-gray-500">mAP50</div>
                     <div className="text-xs font-bold font-mono text-white">{(activeModel.map50 * 100).toFixed(1)}%</div>
                   </div>
                   <div className="space-y-0.5">
-                    <div className="text-[9px] font-mono text-gray-500">mAP50-95</div>
+                    <div className="text-[11px] font-mono text-gray-500">mAP50-95</div>
                     <div className="text-xs font-bold font-mono text-white">{(activeModel.map50_95 * 100).toFixed(1)}%</div>
                   </div>
                 </div>
               ) : (
-                <div className="text-[10px] text-gray-500 font-mono italic pt-1 text-center">
+                <div className="text-[12px] text-gray-500 font-mono italic pt-1 text-center">
                   Calibration/verification is currently using pre-trained weights.
                 </div>
               )}
@@ -719,7 +719,7 @@ export default function DashboardPage() {
             <form onSubmit={handleLaunchTraining} className="space-y-4">
               <div className="grid grid-cols-3 gap-2">
                 <div className="space-y-1">
-                  <label className="text-[9px] font-mono uppercase text-gray-500">Epochs</label>
+                  <label className="text-[11px] font-mono uppercase text-gray-500">Epochs</label>
                   <input
                     type="number"
                     min="1"
@@ -730,7 +730,7 @@ export default function DashboardPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[9px] font-mono uppercase text-gray-500">Batch Size</label>
+                  <label className="text-[11px] font-mono uppercase text-gray-500">Batch Size</label>
                   <input
                     type="number"
                     min="1"
@@ -741,7 +741,7 @@ export default function DashboardPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[9px] font-mono uppercase text-gray-500">Img Size</label>
+                  <label className="text-[11px] font-mono uppercase text-gray-500">Img Size</label>
                   <input
                     type="number"
                     min="128"
@@ -756,7 +756,7 @@ export default function DashboardPage() {
 
               {/* Compute device selector */}
               <div className="space-y-1.5">
-                <label className="text-[9px] font-mono uppercase text-gray-500">Compute Device</label>
+                <label className="text-[11px] font-mono uppercase text-gray-500">Compute Device</label>
                 <div className="grid grid-cols-3 gap-2">
                   {([
                     { key: "auto", label: "AUTO", disabled: false },
@@ -778,7 +778,7 @@ export default function DashboardPage() {
                     </button>
                   ))}
                 </div>
-                <p className="text-[9px] font-mono text-gray-600 leading-tight">
+                <p className="text-[11px] font-mono text-gray-600 leading-tight">
                   {deviceInfo.cuda_available
                     ? <>GPU detected: <span className="text-neon">{deviceInfo.gpu_name}</span></>
                     : "No CUDA GPU detected — training will run on CPU."}
@@ -798,17 +798,17 @@ export default function DashboardPage() {
 
             {/* Historical Training Runs */}
             <div className="mt-5 pt-4 border-t border-white/5 space-y-2">
-              <h4 className="text-[10px] font-mono font-bold text-gray-400 uppercase tracking-wider">
+              <h4 className="text-[12px] font-mono font-bold text-gray-400 uppercase tracking-wider">
                 Recent Training Runs
               </h4>
               <div className="max-h-[140px] overflow-y-auto space-y-2 scrollbar-thin">
                 {trainingRuns.length === 0 ? (
-                  <p className="text-[10px] font-mono text-gray-600">No training runs launched yet.</p>
+                  <p className="text-[12px] font-mono text-gray-600">No training runs launched yet.</p>
                 ) : (
                   trainingRuns.map((run: any) => (
                     <div
                       key={run.id}
-                      className="flex justify-between items-center bg-white/2 border border-white/5 rounded p-2 text-[10px] font-mono"
+                      className="flex justify-between items-center bg-white/2 border border-white/5 rounded p-2 text-[12px] font-mono"
                     >
                       <div className="space-y-0.5">
                         <div className="text-gray-300 font-bold">RUN: {run.id.slice(0, 8).toUpperCase()}</div>
@@ -817,7 +817,7 @@ export default function DashboardPage() {
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-1">
-                        <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold ${
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                           run.status === "completed"
                             ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
                             : run.status === "failed"
@@ -827,7 +827,7 @@ export default function DashboardPage() {
                           {run.status.toUpperCase()}
                         </span>
                         {run.error_message && (
-                          <span className="text-[8px] text-red-400 max-w-[120px] truncate" title={run.error_message}>
+                          <span className="text-[10px] text-red-400 max-w-[120px] truncate" title={run.error_message}>
                             {run.error_message}
                           </span>
                         )}
@@ -856,10 +856,10 @@ export default function DashboardPage() {
                 <Terminal className="w-4 h-4 text-neon" />
                 <span className="text-xs font-mono tracking-wider uppercase font-bold text-white">System Console Log</span>
               </div>
-              <span className="text-[9px] font-mono text-gray-500 uppercase">SYS_LOGS // STDOUT</span>
+              <span className="text-[11px] font-mono text-gray-500 uppercase">SYS_LOGS // STDOUT</span>
             </div>
             
-            <div className="h-24 overflow-y-auto font-mono text-[10px] text-emerald-500/80 space-y-1.5 scrollbar-thin">
+            <div className="h-24 overflow-y-auto font-mono text-[12px] text-emerald-500/80 space-y-1.5 scrollbar-thin">
               {logs.length === 0 ? (
                 <p className="text-gray-600">Console idle. Awaiting user interaction...</p>
               ) : (
@@ -886,7 +886,7 @@ export default function DashboardPage() {
             
             <form onSubmit={handleCreateSession} className="space-y-4">
               <div className="space-y-1">
-                <label className="text-[10px] font-mono uppercase text-gray-400">Session Name</label>
+                <label className="text-[12px] font-mono uppercase text-gray-400">Session Name</label>
                 <input
                   type="text"
                   required
@@ -898,7 +898,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-mono uppercase text-gray-400">Description (Optional)</label>
+                <label className="text-[12px] font-mono uppercase text-gray-400">Description (Optional)</label>
                 <textarea
                   placeholder="Practice details, distance, windage etc."
                   value={newSessionDesc}

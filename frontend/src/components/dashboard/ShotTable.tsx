@@ -45,7 +45,7 @@ export default function ShotTable() {
         ) : (
           <table className="w-full text-left text-xs font-mono">
             <thead>
-              <tr className="border-b border-white/5 text-gray-400 uppercase text-[10px] pb-2">
+              <tr className="border-b border-white/5 text-gray-400 uppercase text-[12px] pb-2">
                 <th className="py-2 px-1">Shot</th>
                 <th className="py-2 px-2">Score</th>
                 <th className="py-2 px-2">X Coord</th>
@@ -86,7 +86,7 @@ export default function ShotTable() {
                               : shot.score}
                           </span>
                           {shot.boundary_status === "review_required" && (
-                            <span title="Line-break — review recommended" className="text-amber-400 text-[9px]">⚠</span>
+                            <span title="Line-break — review recommended" className="text-amber-400 text-[11px]">⚠</span>
                           )}
                         </span>
                       ) : (
@@ -112,7 +112,7 @@ export default function ShotTable() {
                     </td>
                     <td className="py-3 px-2">
                       {shot.detection_method ? (
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded border font-mono font-bold leading-none ${
+                        <span className={`text-[11px] px-1.5 py-0.5 rounded border font-mono font-bold leading-none ${
                           shot.detection_method.includes("sahi")
                             ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                             : shot.detection_method.includes("yolov8")
@@ -122,7 +122,7 @@ export default function ShotTable() {
                           {shot.detection_method.replace("opencv+", "").toUpperCase()}
                         </span>
                       ) : (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-gray-400 font-mono font-bold leading-none">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-gray-400 font-mono font-bold leading-none">
                           OPENCV
                         </span>
                       )}

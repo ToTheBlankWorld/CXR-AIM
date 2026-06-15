@@ -51,10 +51,13 @@ class CVEngine:
 
     def _baseline_exclusion_mask(self, baseline_path: str, gray_base: np.ndarray) -> np.ndarray:
         """
-        Builds a mask of baseline regions where new-hole candidates are physically impossible:
-        AprilTag quads and other near-black structure. Warp jitter between the baseline and
-        after-fire rectifications produces strong diff artifacts exactly at these high-contrast
-        regions, so they get a generous halo. Cached per baseline file.
+        Builds a mask of the AprilTag quads only. Warp jitter between the baseline and after-fire
+        rectifications produces strong diff artifacts at the high-contrast tag borders, so each tag
+        gets a generous halo. Cached per baseline file.
+
+        NOTE: this intentionally masks ONLY the AprilTags. It must NOT mask every dark region —
+        on silhouette targets (e.g. Figure-11) the black figure is a legitimate detection area and
+        bullet holes appear on it. Edge-based jitter suppression (in detect_holes) handles the rest.
         """
         cache_key = None
         try:
@@ -66,23 +69,17 @@ class CVEngine:
             pass
 
         halo_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+        mask = np.zeros_like(gray_base)
 
-        # Near-black baseline structure: a new hole cannot appear where the baseline was already dark.
-        _, strong_dark = cv2.threshold(gray_base, 70, 255, cv2.THRESH_BINARY_INV)
-        mask = cv2.dilate(strong_dark, halo_kernel, iterations=1)
-
-        # Explicit AprilTag quads, in case lighting lifts a tag above the dark threshold.
         try:
             from app.services.apriltag_service import detect_tags
-            tag_mask = np.zeros_like(mask)
             tags = detect_tags(gray_base)
             for tag in tags:
-                cv2.fillConvexPoly(tag_mask, tag["corners"].astype(np.int32), 255)
-            tag_mask = cv2.dilate(tag_mask, halo_kernel, iterations=1)
-            mask = cv2.bitwise_or(mask, tag_mask)
+                cv2.fillConvexPoly(mask, tag["corners"].astype(np.int32), 255)
+            mask = cv2.dilate(mask, halo_kernel, iterations=1)
             logger.info(f"Baseline exclusion mask built: {len(tags)} AprilTags masked.")
         except Exception as e:
-            logger.warning(f"AprilTag exclusion masking unavailable ({e}); using dark-region mask only.")
+            logger.warning(f"AprilTag exclusion masking unavailable ({e}); no tag mask applied.")
 
         if cache_key is not None:
             if len(self._exclusion_mask_cache) > 8:
@@ -184,26 +181,32 @@ class CVEngine:
             scale_factor = min(max(scale_factor, 0.7), 1.3) # Cap to avoid extreme noise scaling
             blur_curr = np.clip(blur_curr * scale_factor, 0, 255).astype(np.uint8)
 
-        # Step 3: Binarize baseline using Otsu to get the optimal threshold for the target sheet
-        thresh_val, bin_base = cv2.threshold(blur_base, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-        
-        # Binarize current frame using the exact same threshold value (since current is already normalized)
-        _, bin_curr = cv2.threshold(blur_curr, thresh_val, 255, cv2.THRESH_BINARY_INV)
-
-        # Dilate the baseline markings to create a safety mask around all pre-existing target rings/lines
-        dilation_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-        dilated_base = cv2.dilate(bin_base, dilation_kernel, iterations=1)
-
-        # Step 4: Directed binary difference: find dark spots in current that were NOT in the dilated baseline.
-        # The Otsu threshold is dominated by the black AprilTags, so faint gray holes only partially
-        # binarize through bin_curr; OR-ing in the per-pixel absolute difference recovers their full shape.
+        # Step 3: Primary change signal — per-pixel absolute difference. This is BACKGROUND-AGNOSTIC:
+        # it catches a new hole whether it appears darker (dark hole on the white sheet) or lighter
+        # (torn white paper edges on a black silhouette). The old dark-on-light-only Otsu threshold
+        # could never see holes on the black figure, which is why they went undetected.
         abs_diff = cv2.absdiff(blur_base, blur_curr)
-        _, abs_diff_bin = cv2.threshold(abs_diff, self.abs_diff_threshold, 255, cv2.THRESH_BINARY)
-        candidate_mask = cv2.bitwise_or(bin_curr, abs_diff_bin)
-        diff_binary = cv2.bitwise_and(candidate_mask, cv2.bitwise_not(dilated_base))
+        _, changed = cv2.threshold(abs_diff, self.abs_diff_threshold, 255, cv2.THRESH_BINARY)
 
-        # Suppress AprilTag quads and near-black baseline structure (with halo): new holes
-        # cannot appear there, but warp jitter creates strong artifacts at those edges.
+        # Also OR in classic new-dark-on-light spots; helps faint low-contrast holes on the white sheet.
+        thresh_val, bin_base = cv2.threshold(blur_base, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+        _, bin_curr = cv2.threshold(blur_curr, thresh_val, 255, cv2.THRESH_BINARY_INV)
+        new_dark = cv2.bitwise_and(
+            bin_curr,
+            cv2.bitwise_not(cv2.dilate(bin_base, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))))
+        )
+        candidate_mask = cv2.bitwise_or(changed, new_dark)
+
+        # Step 4: Suppress warp/registration jitter. Jitter shows up along high-contrast baseline
+        # EDGES (silhouette outline, scoring rings, tag borders) — never in flat interiors where a
+        # real hole lands. So we mask baseline edges (a thin band), NOT entire dark regions. This is
+        # the key change that lets holes be detected on the black silhouette interior.
+        grad = cv2.morphologyEx(blur_base, cv2.MORPH_GRADIENT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+        _, edge_mask = cv2.threshold(grad, 40, 255, cv2.THRESH_BINARY)
+        edge_mask = cv2.dilate(edge_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)), iterations=1)
+        diff_binary = cv2.bitwise_and(candidate_mask, cv2.bitwise_not(edge_mask))
+
+        # Mask the AprilTag quads (with halo) — their borders jitter strongly between warps.
         exclusion = self._baseline_exclusion_mask(baseline_path, gray_base)
         diff_binary = cv2.bitwise_and(diff_binary, cv2.bitwise_not(exclusion))
 

@@ -84,7 +84,7 @@ export default function TargetSettings() {
 
       {/* Target template selector */}
       <div className="space-y-1.5">
-        <label className="text-[9px] font-mono uppercase text-gray-500">Target Template</label>
+        <label className="text-[11px] font-mono uppercase text-gray-500">Target Template</label>
         <select
           value={targetType}
           onChange={(e) => setTargetType(e.target.value)}
@@ -101,7 +101,7 @@ export default function TargetSettings() {
 
       {/* Caliber selector */}
       <div className="space-y-1.5">
-        <label className="text-[9px] font-mono uppercase text-gray-500">Bullet Caliber</label>
+        <label className="text-[11px] font-mono uppercase text-gray-500">Bullet Caliber</label>
         <select
           value={caliber}
           onChange={(e) => setCaliber(parseFloat(e.target.value))}
@@ -115,7 +115,7 @@ export default function TargetSettings() {
 
       {/* Selected target summary */}
       {selected && (
-        <div className="text-[10px] font-mono text-gray-500 bg-white/2 border border-white/5 rounded p-2.5 space-y-1">
+        <div className="text-[12px] font-mono text-gray-500 bg-white/2 border border-white/5 rounded p-2.5 space-y-1">
           <div className="flex justify-between"><span>Scoring</span><span className="text-gray-300">{selected.has_rings ? "Concentric rings" : "Rectangular zones"}</span></div>
           <div className="flex justify-between"><span>Decimal scoring</span><span className="text-gray-300">{selected.decimal_scoring_supported ? "Supported" : "No"}</span></div>
           <div className="flex justify-between"><span>Sheet size</span><span className="text-gray-300">{selected.width_mm}×{selected.height_mm} mm</span></div>
