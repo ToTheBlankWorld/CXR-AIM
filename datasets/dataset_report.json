@@ -1,0 +1,23 @@
+{
+    "timestamp": 1781251171.0,
+    "total_images": 144,
+    "total_labels": 626,
+    "average_holes_per_image": 4.347222222222222,
+    "train_count": 100,
+    "val_count": 28,
+    "test_count": 16,
+    "class_distribution": {
+        "hole": 626
+    },
+    "total_raw_images": 144,
+    "total_valid_images": 144,
+    "split_counts": {
+        "train": 100,
+        "val": 28,
+        "test": 16
+    },
+    "class_counts": {
+        "hole": 626,
+        "bullet_hole": 626
+    }
+}

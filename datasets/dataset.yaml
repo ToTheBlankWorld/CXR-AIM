@@ -1,0 +1,6 @@
+path: D:/CXR_AIM/datasets
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: hole

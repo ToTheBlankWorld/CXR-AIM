@@ -15,6 +15,7 @@ import json
 import logging
 from typing import Dict, Any, List, Optional
 
+import cv2
 import numpy as np
 
 from app.scoring.target_definition import TargetDefinition
@@ -131,20 +132,51 @@ def warped_to_mm(x_w: float, y_w: float, target: TargetDefinition) -> tuple:
     return x_mm, y_mm
 
 
+def _apply_homography(h_mm: Optional[list], x_mm: float, y_mm: float) -> tuple:
+    """Apply a 3x3 homography (as nested list) to an (x_mm, y_mm) point. Identity if None."""
+    if not h_mm:
+        return x_mm, y_mm
+    try:
+        H = np.array(h_mm, dtype=np.float32)
+        pt = np.array([[[x_mm, y_mm]]], dtype=np.float32)
+        out = cv2.perspectiveTransform(pt, H)
+        return float(out[0][0][0]), float(out[0][0][1])
+    except Exception:
+        return x_mm, y_mm
+
+
+def _inverse_homography(h_mm: Optional[list]):
+    if not h_mm:
+        return None
+    try:
+        return np.linalg.inv(np.array(h_mm, dtype=np.float32)).tolist()
+    except Exception:
+        return None
+
+
 def score_warped_shot(
     x_warped: float,
     y_warped: float,
     diameter_px_warped: float,
     target: TargetDefinition,
     bullet_caliber_mm: float = 5.56,
+    geometry_homography_mm: Optional[list] = None,
 ) -> Dict[str, Any]:
     """
     Scores a single shot given its coordinates in the 1000x1000 warped image.
     Returns a dict of scoring fields ready to persist on a Shot row. Never raises;
     on any failure returns zeros so detection/registration is never blocked.
+
+    If geometry_homography_mm (template-mm -> observed-mm) is supplied, the observed
+    impact is mapped back into template space (via the inverse) before scoring, so the
+    score reflects the real printed geometry rather than the ideal template.
     """
     try:
-        x_mm, y_mm = warped_to_mm(x_warped, y_warped, target)
+        # Observed mm from the warped pixel (linear).
+        obs_x_mm, obs_y_mm = warped_to_mm(x_warped, y_warped, target)
+        # Map observed -> template space for scoring against the template rings/regions.
+        inv = _inverse_homography(geometry_homography_mm)
+        x_mm, y_mm = _apply_homography(inv, obs_x_mm, obs_y_mm) if inv else (obs_x_mm, obs_y_mm)
 
         # Average per-axis scale to convert the warped-pixel diameter to mm.
         x_scale = target.width_mm / WARPED_SIZE_PX
@@ -167,8 +199,8 @@ def score_warped_shot(
         )
 
         return {
-            "x_calibrated": float(x_mm),
-            "y_calibrated": float(y_mm),
+            "x_calibrated": float(obs_x_mm),
+            "y_calibrated": float(obs_y_mm),
             "diameter_mm": float(diameter_mm),
             "score": scores["score"],
             "decimal_score": scores["decimal_score"],
@@ -190,15 +222,78 @@ def score_warped_shot(
         }
 
 
-def compute_projected_zones(target: TargetDefinition) -> Dict[str, Any]:
+def generate_calibration_debug_image(
+    warped_baseline_path: str,
+    output_path: str,
+    target: TargetDefinition,
+    geometry_homography_mm: Optional[list] = None,
+) -> bool:
+    """
+    Renders a 'Calibration / Homography' diagnostic image: the warped 1000x1000 baseline with
+    detected AprilTags marked and the (optionally geometry-aligned) scoring zones drawn on top.
+    Lets the operator visually confirm the homography + zone alignment. Returns True on success.
+    """
+    try:
+        img = cv2.imread(warped_baseline_path)
+        if img is None:
+            return False
+        if img.shape[0] != int(WARPED_SIZE_PX) or img.shape[1] != int(WARPED_SIZE_PX):
+            img = cv2.resize(img, (int(WARPED_SIZE_PX), int(WARPED_SIZE_PX)))
+
+        # AprilTag detections (proves the calibration/warp)
+        try:
+            from app.services.apriltag_service import detect_tags
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            for tag in detect_tags(gray):
+                quad = tag["corners"].astype(np.int32).reshape((-1, 1, 2))
+                cv2.polylines(img, [quad], True, (255, 255, 0), 2)
+                cx, cy = int(tag["center"][0]), int(tag["center"][1])
+                cv2.putText(img, f"ID {tag['id']}", (cx - 18, cy - 8),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 0), 1, cv2.LINE_AA)
+        except Exception as e:
+            logger.warning(f"AprilTag overlay for calibration debug failed: {e}")
+
+        # Aligned scoring zones (geometry homography applied if present)
+        zones = compute_projected_zones(target, geometry_homography_mm=geometry_homography_mm)
+        for region in zones["scoring_regions"]:
+            pts = np.array(region["polygon"], dtype=np.int32).reshape((-1, 1, 2))
+            cv2.polylines(img, [pts], True, (180, 105, 255), 2)
+            lx, ly = int(region["polygon"][0][0]), int(region["polygon"][0][1])
+            cv2.putText(img, f"{region.get('name') or 'Zone'} ({region['value']})", (lx + 4, ly + 16),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, (180, 105, 255), 1, cv2.LINE_AA)
+        for b in zones["bullseyes"]:
+            for ring in b["rings"]:
+                pts = np.array(ring["polygon"], dtype=np.int32).reshape((-1, 1, 2))
+                cv2.polylines(img, [pts], True, (100, 200, 100), 1)
+            cx, cy = int(b["center_pixel"][0]), int(b["center_pixel"][1])
+            cv2.circle(img, (cx, cy), 3, (0, 0, 255), -1)
+
+        tag_status = "ALIGNED TO PRINT" if geometry_homography_mm else "TEMPLATE (not aligned)"
+        cv2.putText(img, f"CALIBRATION / HOMOGRAPHY  -  zones: {tag_status}", (12, 24),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 2, cv2.LINE_AA)
+
+        cv2.imwrite(output_path, img, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+        return True
+    except Exception as e:
+        logger.error(f"generate_calibration_debug_image failed: {e}")
+        return False
+
+
+def compute_projected_zones(target: TargetDefinition, geometry_homography_mm: Optional[list] = None) -> Dict[str, Any]:
     """
     Projects the target's scoring geometry into 1000x1000 warped-pixel coordinates so the
     dashboard can overlay it directly on the warped baseline/overlay canvas.
+
+    If geometry_homography_mm (template-mm -> observed-mm) is supplied, each template point is
+    first mapped through it, so the overlaid zones land exactly on the real printed geometry
+    (corrected for print scale, stretch and offset) rather than the ideal template position.
     """
     def mm_to_warped(x_mm: float, y_mm: float):
+        # template-mm -> observed-mm (if aligned) -> warped px
+        ox, oy = _apply_homography(geometry_homography_mm, x_mm, y_mm)
         return [
-            (x_mm / target.width_mm) * WARPED_SIZE_PX,
-            (y_mm / target.height_mm) * WARPED_SIZE_PX,
+            (ox / target.width_mm) * WARPED_SIZE_PX,
+            (oy / target.height_mm) * WARPED_SIZE_PX,
         ]
 
     scoring_regions = []

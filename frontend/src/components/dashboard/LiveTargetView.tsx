@@ -2,9 +2,9 @@
 
 import React, { useRef, useEffect, useState } from "react";
 import { useStore, Shot } from "@/store/useStore";
-import { Maximize2, ShieldAlert, Crosshair, Trash2, LayoutGrid, Layers, Image as ImageIcon, Binary, Eye } from "lucide-react";
+import { Maximize2, ShieldAlert, Crosshair, Trash2, LayoutGrid, Layers, Image as ImageIcon, Binary, Eye, Scan } from "lucide-react";
 
-type ViewMode = "overlay" | "baseline" | "current" | "difference" | "grid";
+type ViewMode = "overlay" | "calibration" | "baseline" | "current" | "difference" | "grid";
 
 export default function LiveTargetView() {
   const { 
@@ -26,6 +26,14 @@ export default function LiveTargetView() {
 
   const [viewMode, setViewMode] = useState<ViewMode>("overlay");
   const [isClearing, setIsClearing] = useState(false);
+  const [calibTs, setCalibTs] = useState(Date.now());
+  const [calibError, setCalibError] = useState(false);
+
+  // Refresh the calibration debug image whenever the baseline or aligned zones change.
+  useEffect(() => {
+    setCalibTs(Date.now());
+    setCalibError(false);
+  }, [baselineUrl, projectedZones]);
 
   const handleClearShots = async () => {
     if (!activeSession) return;
@@ -333,11 +341,16 @@ export default function LiveTargetView() {
 
   const TABS = [
     { mode: "overlay", label: "Overlay", icon: Layers },
-    { mode: "baseline", label: "Baseline", icon: ImageIcon },
+    { mode: "calibration", label: "Calibration", icon: Scan },
+    { mode: "baseline", label: "Homographed", icon: ImageIcon },
     { mode: "current", label: "Current", icon: Eye },
     { mode: "difference", label: "Difference", icon: Binary },
     { mode: "grid", label: "2x2 Compare", icon: LayoutGrid },
   ] as const;
+
+  const calibrationUrl = activeSession
+    ? `http://localhost:8000/static/uploads/debug_calibration_${activeSession.id}.jpg?t=${calibTs}`
+    : null;
 
   return (
     <div ref={containerRef} className="glass-panel p-6 flex flex-col items-center justify-between h-full space-y-4">
@@ -492,12 +505,32 @@ export default function LiveTargetView() {
           />
         )}
 
+        {viewMode === "calibration" && (
+          <div className="flex items-center justify-center w-full h-full max-w-[550px] aspect-square">
+            {calibrationUrl && !calibError ? (
+              <img
+                src={calibrationUrl}
+                alt="Calibration / Homography View"
+                className="max-w-full max-h-[500px] object-contain rounded-lg shadow-2xl border border-white/10"
+                onError={() => setCalibError(true)}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center text-center p-6">
+                <Scan className="w-12 h-12 text-gray-600 mb-3" />
+                <span className="text-xs font-mono text-gray-500">
+                  No calibration view yet. Capture "BEFORE FIRE", then use "ALIGN ZONES TO REAL TARGET" to fit the scoring zones to the print.
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {viewMode === "baseline" && (
           <div className="flex items-center justify-center w-full h-full max-w-[550px] aspect-square">
             {baselineUrl ? (
               <img
                 src={resolveUrl(baselineUrl)!}
-                alt="Baseline Reference"
+                alt="Homographed (perspective-rectified) baseline"
                 className="max-w-full max-h-[500px] object-contain rounded-lg shadow-2xl border border-white/10"
               />
             ) : (

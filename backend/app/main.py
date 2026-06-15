@@ -109,6 +109,7 @@ def apply_scoring_to_shot(shot, session) -> None:
             diameter_px_warped=shot.diameter_px,
             target=target,
             bullet_caliber_mm=caliber,
+            geometry_homography_mm=getattr(session, "geometry_homography_json", None),
         )
         for key, value in result.items():
             setattr(shot, key, value)
@@ -223,8 +224,10 @@ async def update_session_target(
     session = result.scalars().first()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    if update_in.target_type is not None:
+    if update_in.target_type is not None and update_in.target_type != session.target_type:
         session.target_type = update_in.target_type
+        # Different template invalidates any previously fitted zone alignment.
+        session.geometry_homography_json = None
     if update_in.bullet_caliber is not None:
         session.bullet_caliber = update_in.bullet_caliber
     session.updated_at = datetime.utcnow()
@@ -243,10 +246,68 @@ async def get_projected_zones(session_id: str, db: AsyncSession = Depends(get_db
         raise HTTPException(status_code=404, detail="Session not found")
     try:
         target = scoring_service.load_target(getattr(session, "target_type", None))
-        return scoring_service.compute_projected_zones(target)
+        return scoring_service.compute_projected_zones(
+            target, geometry_homography_mm=getattr(session, "geometry_homography_json", None)
+        )
     except Exception as e:
         logger.error(f"Failed to compute projected zones: {e}")
         return {"warped_size_px": 1000.0, "target_name": None, "scoring_regions": [], "bullseyes": []}
+
+
+@app.post(f"{settings.API_V1_STR}/sessions/{{session_id}}/detect-zones")
+async def detect_zones(session_id: str, db: AsyncSession = Depends(get_db)):
+    """
+    Target Geometry Alignment: detect the real printed scoring zones/rings in the session's
+    warped baseline, fit a template-mm -> observed-mm homography, store it on the session, and
+    return the fit diagnostics. Subsequent projected-zones and scoring use this alignment.
+    """
+    from app.services import zone_geometry
+
+    result = await db.execute(select(models.Session).where(models.Session.id == session_id))
+    session = result.scalars().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    baseline_res = await db.execute(
+        select(models.Image)
+        .where(models.Image.session_id == session_id)
+        .where(models.Image.image_type == "baseline")
+    )
+    baseline_image = baseline_res.scalars().first()
+    if not baseline_image:
+        raise HTTPException(status_code=400, detail="No baseline captured. Capture 'Before Fire' first.")
+
+    baseline_path = baseline_image.file_path
+    if baseline_path.startswith("/static/uploads/") or baseline_path.startswith("static/uploads/"):
+        baseline_path = os.path.join(settings.UPLOAD_DIR, os.path.basename(baseline_path))
+
+    target = scoring_service.load_target(getattr(session, "target_type", None))
+    fit = zone_geometry.compute_geometry_homography(baseline_path, target)
+
+    # Persist (or clear) the fitted homography for this session.
+    session.geometry_homography_json = fit["geometry_homography_mm"] if fit["success"] else None
+    session.updated_at = datetime.utcnow()
+    await db.commit()
+
+    # Return the diagnostics plus the freshly aligned zone overlay.
+    projected = scoring_service.compute_projected_zones(
+        target, geometry_homography_mm=session.geometry_homography_json
+    )
+
+    # Refresh the calibration/homography diagnostic view with the aligned zones.
+    try:
+        debug_path = os.path.join(settings.UPLOAD_DIR, f"debug_calibration_{session_id}.jpg")
+        scoring_service.generate_calibration_debug_image(
+            baseline_path, debug_path, target, geometry_homography_mm=session.geometry_homography_json
+        )
+    except Exception as e:
+        logger.warning(f"Calibration debug refresh failed: {e}")
+
+    await ws_manager.broadcast_to_session(session_id, {
+        "event": "ZONES_ALIGNED",
+        "data": {"success": fit["success"], "message": fit["message"]}
+    })
+    return {**fit, "projected_zones": projected, "calibration_debug_url": f"/static/uploads/debug_calibration_{session_id}.jpg?t={int(time.time())}"}
 
 
 @app.get(f"{settings.API_V1_STR}/sessions/active", response_model=Optional[schemas.SessionResponse])
@@ -693,11 +754,24 @@ async def capture_before_fire(session_id: Optional[str] = None, db: AsyncSession
     await db.execute(
         models.Shot.__table__.delete().where(models.Shot.session_id == session_id)
     )
+    # The zone alignment is specific to the previous baseline image; invalidate it so the
+    # user re-runs "Align Zones" against the new baseline.
+    await db.execute(
+        update(models.Session).where(models.Session.id == session_id).values(geometry_homography_json=None)
+    )
     await db.commit()
     await ws_manager.broadcast_to_session(session_id, {
         "event": "SHOTS_CLEARED",
         "data": {"reason": "new_baseline"}
     })
+
+    # Generate the calibration/homography diagnostic view (AprilTags + template zones) for the new baseline.
+    try:
+        target = scoring_service.load_target(getattr(session, "target_type", None))
+        debug_path = os.path.join(settings.UPLOAD_DIR, f"debug_calibration_{session_id}.jpg")
+        scoring_service.generate_calibration_debug_image(file_path, debug_path, target, geometry_homography_mm=None)
+    except Exception as e:
+        logger.warning(f"Calibration debug generation failed: {e}")
 
     file_url = f"/static/uploads/baseline_{session_id}.jpg?t={int(time.time())}"
 

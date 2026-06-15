@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useStore } from "@/store/useStore";
-import { Target, Crosshair, Check } from "lucide-react";
+import { Target, Crosshair, Check, Plus, ScanLine } from "lucide-react";
+import TargetDesigner from "@/components/dashboard/TargetDesigner";
 
 const API = "http://localhost:8000/api/v1";
 
@@ -21,13 +22,20 @@ export default function TargetSettings() {
   const [caliber, setCaliber] = useState<number>(5.56);
   const [isSaving, setIsSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
+  const [showDesigner, setShowDesigner] = useState(false);
+  const [isAligning, setIsAligning] = useState(false);
+  const [alignStatus, setAlignStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  // Load target catalogue once
-  useEffect(() => {
+  const loadTargets = () => {
     fetch(`${API}/targets`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => setTargets(data))
       .catch(() => {});
+  };
+
+  // Load target catalogue once
+  useEffect(() => {
+    loadTargets();
   }, [setTargets]);
 
   // Sync local form with the active session
@@ -55,6 +63,7 @@ export default function TargetSettings() {
   const handleApply = async () => {
     if (!activeSession) return;
     setIsSaving(true);
+    setAlignStatus(null);
     try {
       const res = await fetch(`${API}/sessions/${activeSession.id}/target`, {
         method: "PUT",
@@ -73,13 +82,44 @@ export default function TargetSettings() {
     }
   };
 
+  // Target Geometry Alignment: detect the printed zones and fit zones to the real target.
+  const handleAlignZones = async () => {
+    if (!activeSession) return;
+    setIsAligning(true);
+    setAlignStatus(null);
+    try {
+      const res = await fetch(`${API}/sessions/${activeSession.id}/detect-zones`, { method: "POST" });
+      const data = await res.json();
+      if (res.ok) {
+        setAlignStatus({ ok: !!data.success, msg: data.message || "" });
+        if (data.projected_zones) setProjectedZones(data.projected_zones);
+        else await refreshZones(activeSession.id);
+      } else {
+        setAlignStatus({ ok: false, msg: data.detail || "Alignment failed." });
+      }
+    } catch {
+      setAlignStatus({ ok: false, msg: "Could not reach the backend." });
+    } finally {
+      setIsAligning(false);
+    }
+  };
+
   const selected = targets.find((t) => t.id === targetType);
 
   return (
     <div className="glass-panel p-6 flex flex-col gap-4">
-      <div className="flex items-center gap-2 border-b border-white/5 pb-3">
-        <Target className="w-5 h-5 text-neon" />
-        <h3 className="text-sm font-bold font-mono tracking-wider uppercase">Target & Scoring Settings</h3>
+      <div className="flex items-center justify-between border-b border-white/5 pb-3">
+        <div className="flex items-center gap-2">
+          <Target className="w-5 h-5 text-neon" />
+          <h3 className="text-sm font-bold font-mono tracking-wider uppercase">Target & Scoring Settings</h3>
+        </div>
+        <button
+          onClick={() => setShowDesigner(true)}
+          className="flex items-center gap-1 px-2 py-1 rounded bg-white/5 border border-white/10 hover:border-neon text-[11px] text-gray-300 hover:text-neon transition"
+          title="Create a new target by drawing zones"
+        >
+          <Plus className="w-3.5 h-3.5" /> NEW TARGET
+        </button>
       </div>
 
       {/* Target template selector */}
@@ -129,6 +169,33 @@ export default function TargetSettings() {
       >
         {savedFlash ? (<><Check className="w-3.5 h-3.5" /> APPLIED</>) : isSaving ? "APPLYING..." : (<><Crosshair className="w-3.5 h-3.5" /> APPLY TARGET & SCORING</>)}
       </button>
+
+      {/* Target Geometry Alignment (homography): fit zones to the real printed target */}
+      <div className="pt-2 border-t border-white/5 space-y-2">
+        <button
+          onClick={handleAlignZones}
+          disabled={isAligning || !activeSession}
+          className="w-full py-2 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-mono font-bold rounded border border-sky-500/20 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+          title="Detect the real printed zones and scale the overlay to fit them"
+        >
+          <ScanLine className="w-3.5 h-3.5" /> {isAligning ? "ALIGNING..." : "ALIGN ZONES TO REAL TARGET"}
+        </button>
+        {alignStatus && (
+          <p className={`text-[11px] font-mono leading-tight ${alignStatus.ok ? "text-emerald-400" : "text-amber-400"}`}>
+            {alignStatus.ok ? "✓ " : "⚠ "}{alignStatus.msg}
+          </p>
+        )}
+        <p className="text-[10px] font-mono text-gray-600 leading-tight">
+          Capture a baseline (Before Fire) first, then align so the scoring zones match the real print.
+        </p>
+      </div>
+
+      {showDesigner && (
+        <TargetDesigner
+          onClose={() => setShowDesigner(false)}
+          onCreated={(id) => { loadTargets(); setTargetType(id); }}
+        />
+      )}
     </div>
   );
 }

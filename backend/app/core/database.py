@@ -39,6 +39,7 @@ _ADDITIVE_COLUMNS = {
     "sessions": [
         ("target_type", "VARCHAR(50) DEFAULT 'figure_11'"),
         ("bullet_caliber", "FLOAT DEFAULT 5.56"),
+        ("geometry_homography_json", "JSON"),
     ],
     "shots": [
         ("score", "INTEGER"),

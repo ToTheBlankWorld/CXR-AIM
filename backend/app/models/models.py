@@ -20,6 +20,8 @@ class Session(Base):
     # existing detection flows are unaffected when scoring is not configured.
     target_type = Column(String(50), nullable=True, default="figure_11")
     bullet_caliber = Column(Float, nullable=True, default=5.56)
+    # Fitted template-mm -> observed-mm homography from the zone-alignment engine (per session).
+    geometry_homography_json = Column(JSON, nullable=True)
 
     images = relationship("Image", back_populates="session", cascade="all, delete-orphan")
     shots = relationship("Shot", back_populates="session", cascade="all, delete-orphan")
