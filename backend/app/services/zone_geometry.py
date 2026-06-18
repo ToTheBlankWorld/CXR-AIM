@@ -298,25 +298,30 @@ def compute_geometry_homography(warped_baseline_path: str, target: Any) -> Dict[
             result["message"] = "Not enough printed scoring geometry detected to fit an alignment."
             return result
 
-        tpl = np.array(template_pts, dtype=np.float64)
-        obs = np.array(observed_pts, dtype=np.float64)
+        tpl = np.array(template_pts, dtype=np.float32)
+        obs = np.array(observed_pts, dtype=np.float32)
 
-        # Fit ONLY independent x/y scale + translation:
-        #     x_obs = sx * x_tpl + tx ,  y_obs = sy * y_tpl + ty
-        # This is exactly "scale & shift the zones to fit the real print". We deliberately avoid
-        # rotation/shear/perspective: the printed scoring zones are concentric and axis-aligned, so
-        # those extra DOF are unconstrained and a full homography/affine over-fits to detection noise.
-        Ax = np.vstack([tpl[:, 0], np.ones(len(tpl))]).T
-        Ay = np.vstack([tpl[:, 1], np.ones(len(tpl))]).T
-        (sx, tx), _, _, _ = np.linalg.lstsq(Ax, obs[:, 0], rcond=None)
-        (sy, ty), _, _, _ = np.linalg.lstsq(Ay, obs[:, 1], rcond=None)
-
-        # Reject implausible fits (sane print scaling is within ~50%).
-        if not (0.5 <= sx <= 2.0 and 0.5 <= sy <= 2.0):
-            result["message"] = f"Alignment rejected: implausible scale (sx={sx:.2f}, sy={sy:.2f})."
+        # Fit a SIMILARITY transform: uniform scale + ROTATION + translation (4 DOF).
+        #   [ s*cosθ  -s*sinθ  tx ]
+        #   [ s*sinθ   s*cosθ  ty ]
+        # A flat printed target (already perspective-warped via AprilTags) differs from the template
+        # only by scale, rotation and position — so this is the correct, robust model and it supports
+        # the target being placed at ANY angle. We avoid full homography/affine which add spurious
+        # shear/perspective when only a couple of concentric zones are matched.
+        M, inliers = cv2.estimateAffinePartial2D(tpl, obs, method=cv2.RANSAC, ransacReprojThreshold=5.0)
+        if M is None:
+            result["message"] = "Geometry fit failed (could not estimate transform)."
             return result
 
-        geometry_h = np.array([[sx, 0.0, tx], [0.0, sy, ty], [0.0, 0.0, 1.0]], dtype=np.float64)
+        scale = float(np.hypot(M[0, 0], M[1, 0]))
+        angle_deg = float(np.degrees(np.arctan2(M[1, 0], M[0, 0])))
+        if not (0.5 <= scale <= 2.0):
+            result["message"] = f"Alignment rejected: implausible scale ({scale:.2f}x)."
+            return result
+
+        geometry_h = np.vstack([M, [0.0, 0.0, 1.0]]).astype(np.float64)
+        result["scale"] = round(scale, 3)
+        result["rotation_deg"] = round(angle_deg, 1)
 
         reproj = cv2.perspectiveTransform(tpl.reshape(-1, 1, 2), geometry_h).reshape(-1, 2)
         reproj_error = float(np.mean(np.linalg.norm(reproj - obs, axis=1)))
@@ -331,7 +336,11 @@ def compute_geometry_homography(warped_baseline_path: str, target: Any) -> Dict[
             "matched_regions": matched_regions,
             "matched_rings": matched_rings,
             "reprojection_error_mm": round(reproj_error, 3),
-            "message": f"Aligned to printed geometry ({matched_regions} zones, {matched_rings} rings, error {reproj_error:.2f} mm).",
+            "message": (
+                f"Aligned to printed geometry ({matched_regions} zones, {matched_rings} rings) — "
+                f"scale {result.get('scale', 1.0):.2f}x, rotation {result.get('rotation_deg', 0.0):.1f}°, "
+                f"error {reproj_error:.2f} mm."
+            ),
         })
         logger.info(result["message"])
         return result

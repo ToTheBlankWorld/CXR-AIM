@@ -45,7 +45,7 @@ runs/
 #  Datasets & model weights (managed outside git)
 # ============================
 /dataset/
-
+/datasets/
 /target-dataset/
 *.pt
 *.onnx

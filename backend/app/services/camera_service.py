@@ -39,6 +39,12 @@ class CameraService:
         self.homography_matrix: Optional[np.ndarray] = None
         self.calibration_method: Optional[str] = None
         self.connect_warning: Optional[str] = None
+        # Target capture resolution requested from the source. High values make the driver
+        # negotiate its real maximum (e.g. 1080p/4K), preserving original source quality.
+        self.requested_width = 1920
+        self.requested_height = 1080
+        self.actual_width = 0
+        self.actual_height = 0
 
 
     def set_active_session(self, session_id: str):
@@ -84,8 +90,29 @@ class CameraService:
                 self.cap = None
                 return False
 
+            # Request FULL native resolution — but ONLY for physical device indexes. For URL/IP
+            # sources (e.g. DroidCam's http://<ip>:4747/video) the stream resolution is fixed by the
+            # URL itself; forcing CAP_PROP/MJPG there can break or downgrade the stream.
+            if isinstance(src, int):
+                try:
+                    self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))  # needed for HD on USB/virtual cams
+                    self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.requested_width)
+                    self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.requested_height)
+                    self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                except Exception as e:
+                    logger.warning(f"Could not set camera resolution (using device default): {e}")
+
             self.connect_warning: Optional[str] = None
             ret, test_frame = self.cap.read()
+            # Record the ACTUAL delivered resolution from the real frame (most reliable).
+            if ret and test_frame is not None:
+                self.actual_height, self.actual_width = test_frame.shape[:2]
+                logger.info(f"Camera '{source}' delivering {self.actual_width}x{self.actual_height}")
+                if self.actual_width < 1280:
+                    self.connect_warning = (
+                        f"Source is only {self.actual_width}x{self.actual_height}. For full quality use DroidCam HD "
+                        f"or connect via the IP URL (e.g. http://<phone-ip>:4747/video). Free DroidCam caps at 640x480."
+                    )
             if not ret or test_frame is None:
                 self.connect_warning = (
                     f"Camera source {source} opened but is not returning frames. "

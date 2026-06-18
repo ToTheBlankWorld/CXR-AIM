@@ -683,7 +683,12 @@ async def camera_connect(source: str = "0", session_id: Optional[str] = None, db
         raise HTTPException(status_code=400, detail=f"Failed to connect to camera source: {source}")
     
     camera_service.set_active_session(session_id)
-    return {"success": True, "session_id": session_id, "warning": camera_service.connect_warning}
+    return {
+        "success": True,
+        "session_id": session_id,
+        "warning": camera_service.connect_warning,
+        "resolution": f"{camera_service.actual_width}x{camera_service.actual_height}",
+    }
 
 
 @app.post("/camera/disconnect")
