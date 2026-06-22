@@ -1,17 +1,20 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
-// Inter: a clean, professional, globally-used UI typeface (GitHub, Vercel, Linear).
-const inter = Inter({
-  variable: "--font-app",
+const geistSans = Geist({
+  variable: "--font-geist-sans",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+});
+
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "CXR-AIM Platform: Shooting Target Acquisition & Analytics",
-  description: "Real-time shooting target calibration, binarized bullet-hole contours mapping, and performance analytics telemetry console.",
+  title: "PILSS Platform: Shooting Target Acquisition & Analytics",
+  description: "Precision-Impact-Localization-and-Scoring-System (PILSS) Platform: Real-time shooting target calibration, binarized bullet-hole contours mapping, and performance analytics telemetry console.",
 };
 
 export default function RootLayout({
@@ -22,7 +25,8 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">{children}</body>
     </html>

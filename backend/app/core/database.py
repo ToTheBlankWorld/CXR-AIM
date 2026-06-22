@@ -40,6 +40,11 @@ _ADDITIVE_COLUMNS = {
         ("target_type", "VARCHAR(50) DEFAULT 'figure_11'"),
         ("bullet_caliber", "FLOAT DEFAULT 5.56"),
         ("geometry_homography_json", "JSON"),
+        ("unit_number", "VARCHAR(100)"),
+        ("session_date", "VARCHAR(64)"),
+        ("session_range", "VARCHAR(100)"),
+        ("drill_type", "VARCHAR(50)"),
+        ("bullets_per_drill", "INTEGER"),
     ],
     "shots": [
         ("score", "INTEGER"),

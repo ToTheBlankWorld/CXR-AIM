@@ -1,11 +1,77 @@
 "use client";
 
-import React from "react";
-import { useStore, Shot } from "@/store/useStore";
-import { Eye, EyeOff, CheckCircle, HelpCircle } from "lucide-react";
+import React, { useState } from "react";
+import { useStore, Shot, Candidate } from "@/store/useStore";
+import { Eye, EyeOff, HelpCircle, AlertTriangle } from "lucide-react";
 
-export default function ShotTable() {
-  const { shots, selectedShotId, setSelectedShotId, setShots } = useStore();
+interface ShotTableProps {
+  forceMode?: "shots" | "candidates";
+}
+
+export default function ShotTable({ forceMode }: ShotTableProps = {}) {
+  const { 
+    shots, 
+    candidates, 
+    selectedShotId, 
+    setSelectedShotId, 
+    setShots, 
+    userRole,
+    minCaliber,
+    maxCaliber,
+    minScore,
+    minConfidence,
+    searchQuery,
+    setMinCaliber,
+    setMaxCaliber,
+    setMinScore,
+    setMinConfidence,
+    setSearchQuery,
+    clearFilters
+  } = useStore();
+  const [localSubTab, setLocalSubTab] = useState<"shots" | "candidates">("shots");
+  const activeSubTab = forceMode || localSubTab;
+  const setActiveSubTab = (tab: "shots" | "candidates") => {
+    if (!forceMode) {
+      setLocalSubTab(tab);
+    }
+  };
+
+  const filteredShots = shots.filter((shot) => {
+    if (searchQuery !== "") {
+      const numStr = shot.shot_number.toString();
+      const queryClean = searchQuery.trim().toLowerCase().replace("#", "");
+      if (!numStr.toLowerCase().includes(queryClean)) return false;
+    }
+
+    const caliber = shot.diameter_mm !== null && shot.diameter_mm !== undefined ? shot.diameter_mm : shot.diameter_px;
+    if (minCaliber !== "" && caliber < parseFloat(minCaliber)) return false;
+    if (maxCaliber !== "" && caliber > parseFloat(maxCaliber)) return false;
+
+    if (minScore !== "") {
+      const scoreVal = shot.score !== null && shot.score !== undefined ? shot.score : 0;
+      if (scoreVal < parseInt(minScore)) return false;
+    }
+    return true;
+  });
+
+  const filteredCandidates = (candidates || []).filter((candidate, idx) => {
+    if (searchQuery !== "") {
+      const numStr = (idx + 1).toString();
+      const candNumStr = `c${numStr}`;
+      const queryClean = searchQuery.trim().toLowerCase().replace("#", "");
+      if (!numStr.includes(queryClean) && !candNumStr.includes(queryClean)) return false;
+    }
+
+    const caliber = candidate.diameter_px;
+    if (minCaliber !== "" && caliber < parseFloat(minCaliber)) return false;
+    if (maxCaliber !== "" && caliber > parseFloat(maxCaliber)) return false;
+
+    if (minConfidence !== "") {
+      const confPercent = candidate.confidence * 100;
+      if (confPercent < parseFloat(minConfidence)) return false;
+    }
+    return true;
+  });
 
   const handleRowHover = (id: string | null) => {
     setSelectedShotId(id);
@@ -14,12 +80,42 @@ export default function ShotTable() {
   const toggleShotValidity = async (shot: Shot, e: React.MouseEvent) => {
     e.stopPropagation();
     
-    // In a real application, call the backend: PATCH /shots/{id}/validity
-    // Here we update Zustand store locally to simulate the toggle
+    const nextValid = !shot.is_valid;
+    // Update Zustand store locally to simulate the toggle
     const updatedShots = shots.map((s) => 
-      s.id === shot.id ? { ...s, is_valid: !s.is_valid } : s
+      s.id === shot.id ? { ...s, is_valid: nextValid } : s
     );
     setShots(updatedShots);
+
+    try {
+      await fetch(`http://localhost:8000/api/v1/shots/${shot.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_valid: nextValid })
+      });
+    } catch (err) {
+      console.error("Failed to update shot validity:", err);
+    }
+  };
+
+  const handleMarkForReview = async (shot: Shot, e: React.MouseEvent) => {
+    e.stopPropagation();
+    
+    const nextStatus = shot.boundary_status === "review_required" ? "certain" : "review_required";
+    const updatedShots = shots.map((s) => 
+      s.id === shot.id ? { ...s, boundary_status: nextStatus } : s
+    );
+    setShots(updatedShots);
+
+    try {
+      await fetch(`http://localhost:8000/api/v1/shots/${shot.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ boundary_status: nextStatus })
+      });
+    } catch (err) {
+      console.error("Failed to update shot boundary status:", err);
+    }
   };
 
   const formatTime = (timeStr: string) => {
@@ -27,127 +123,318 @@ export default function ShotTable() {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   };
 
+  const getBoundaryBadge = (status: string | null | undefined) => {
+    if (!status) return <span className="text-gray-600">-</span>;
+    switch (status) {
+      case "certain":
+        return <span className="px-1.5 py-0.5 rounded text-[9px] bg-emerald-950/40 text-emerald-400 border border-emerald-500/20 font-bold uppercase tracking-wider">Certain</span>;
+      case "probable":
+        return <span className="px-1.5 py-0.5 rounded text-[9px] bg-blue-950/40 text-blue-400 border border-blue-500/20 font-bold uppercase tracking-wider">Probable</span>;
+      case "review_required":
+        return <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-950/40 text-amber-400 border border-amber-500/20 font-bold uppercase tracking-wider animate-pulse">Review</span>;
+      default:
+        return <span className="text-gray-500">{status}</span>;
+    }
+  };
+
+  const getMethodBadge = (method: string | null | undefined) => {
+    if (!method) {
+      return <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-gray-400 font-mono font-bold uppercase tracking-wider">OpenCV</span>;
+    }
+    const m = method.toLowerCase();
+    // Display the verification stage that confirmed the hole (after the "opencv+" prefix).
+    const label = method.replace("opencv+", "").toUpperCase();
+    let cls = "bg-gray-500/10 border-white/10 text-gray-400";
+    if (m.includes("sahi")) cls = "bg-emerald-500/10 border-emerald-500/30 text-emerald-400";
+    else if (m.includes("yolo")) cls = "bg-cyan-500/10 border-cyan-500/30 text-cyan-400";
+    else if (m.includes("bypass")) cls = "bg-amber-500/10 border-amber-500/30 text-amber-400";
+    return (
+      <span className={`text-[9px] px-1.5 py-0.5 rounded border font-mono font-bold uppercase tracking-wider leading-none ${cls}`} title={method}>
+        {label}
+      </span>
+    );
+  };
+
   return (
-    <div className="glass-panel p-6 flex flex-col h-full">
-      <div className="flex justify-between items-center mb-4">
-        <h3 className="text-base font-bold font-mono tracking-wider uppercase">Shot History Table</h3>
-        <span className="text-xs text-gray-400 font-mono">
-          TOTAL RECORDED: {shots.length}
-        </span>
+    <div className={forceMode ? "flex flex-col h-full" : "glass-panel p-6 flex flex-col h-full"}>
+      {/* Sub-tab selection */}
+      {!forceMode && (
+        <div className="flex w-full border-b border-white/5 mb-4 gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("shots")}
+            className={`pb-2 text-xs font-mono uppercase font-bold tracking-wider transition-all border-b-2 px-1 ${
+              activeSubTab === "shots"
+                ? "text-neon border-neon font-extrabold"
+                : "text-gray-500 hover:text-gray-300 border-transparent"
+            }`}
+          >
+            Confirmed Shots ({filteredShots.length}{filteredShots.length !== shots.length ? ` / ${shots.length}` : ""})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("candidates")}
+            className={`pb-2 text-xs font-mono uppercase font-bold tracking-wider transition-all border-b-2 px-1 ${
+              activeSubTab === "candidates"
+                ? "text-neon border-neon font-extrabold"
+                : "text-gray-500 hover:text-gray-300 border-transparent"
+            }`}
+          >
+            Candidates Detected ({filteredCandidates.length}{(candidates && filteredCandidates.length !== candidates.length) ? ` / ${candidates.length}` : ""})
+          </button>
+        </div>
+      )}
+
+      {/* Filter Bar */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4 p-3 bg-white/2 border border-white/5 rounded-lg text-xs font-mono">
+        <div className="space-y-1">
+          <label className="text-[9px] uppercase text-gray-500">Search Number</label>
+          <input
+            type="text"
+            placeholder={activeSubTab === "shots" ? "e.g. 1 or #2" : "e.g. C1 or 2"}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full bg-[#030712] border border-white/10 rounded px-2.5 py-1 text-xs text-white focus:outline-none focus:border-neon transition"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-[9px] uppercase text-gray-500">Min Caliber (mm/px)</label>
+          <input
+            type="number"
+            step="0.1"
+            placeholder="Min size"
+            value={minCaliber}
+            onChange={(e) => setMinCaliber(e.target.value)}
+            className="w-full bg-[#030712] border border-white/10 rounded px-2.5 py-1 text-xs text-white focus:outline-none focus:border-neon transition"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-[9px] uppercase text-gray-500">Max Caliber (mm/px)</label>
+          <input
+            type="number"
+            step="0.1"
+            placeholder="Max size"
+            value={maxCaliber}
+            onChange={(e) => setMaxCaliber(e.target.value)}
+            className="w-full bg-[#030712] border border-white/10 rounded px-2.5 py-1 text-xs text-white focus:outline-none focus:border-neon transition"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-[9px] uppercase text-gray-500">
+            {activeSubTab === "shots" ? "Min Score" : "Min Confidence (%)"}
+          </label>
+          <div className="flex gap-2 items-center">
+            {activeSubTab === "shots" ? (
+              <input
+                type="number"
+                min="0"
+                max="10"
+                step="1"
+                placeholder="e.g. 8"
+                value={minScore}
+                onChange={(e) => setMinScore(e.target.value)}
+                className="w-full bg-[#030712] border border-white/10 rounded px-2.5 py-1 text-xs text-white focus:outline-none focus:border-neon transition"
+              />
+            ) : (
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="5"
+                placeholder="e.g. 50"
+                value={minConfidence}
+                onChange={(e) => setMinConfidence(e.target.value)}
+                className="w-full bg-[#030712] border border-white/10 rounded px-2.5 py-1 text-xs text-white focus:outline-none focus:border-neon transition"
+              />
+            )}
+            {(minCaliber || maxCaliber || minScore || minConfidence || searchQuery) && (
+              <button
+                onClick={clearFilters}
+                className="px-2.5 py-1 bg-red-950/40 border border-red-500/20 hover:bg-red-900/40 text-red-400 rounded transition text-[10px] uppercase font-bold"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto max-h-[380px] pr-2">
-        {shots.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-48 border border-dashed border-white/5 rounded-lg text-center">
-            <HelpCircle className="w-8 h-8 text-gray-600 mb-2" />
-            <p className="text-xs text-gray-500 font-mono">No bullet holes detected yet</p>
-          </div>
-        ) : (
-          <table className="w-full text-left text-xs font-mono">
-            <thead>
-              <tr className="border-b border-white/5 text-gray-400 uppercase text-[12px] pb-2">
-                <th className="py-2 px-1">Shot</th>
-                <th className="py-2 px-2">Score</th>
-                <th className="py-2 px-2">X Coord</th>
-                <th className="py-2 px-2">Y Coord</th>
-                <th className="py-2 px-2">Diameter</th>
-                <th className="py-2 px-2">Confidence</th>
-                <th className="py-2 px-2">Method</th>
-                <th className="py-2 px-2">Timestamp</th>
-                <th className="py-2 px-2 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shots.map((shot) => {
-                const isSelected = shot.id === selectedShotId;
-                return (
-                  <tr
-                    key={shot.id}
-                    onMouseEnter={() => handleRowHover(shot.id)}
-                    onMouseLeave={() => handleRowHover(null)}
-                    onClick={() => handleRowHover(shot.id)}
-                    className={`border-b border-white/5 cursor-pointer transition-colors ${
-                      !shot.is_valid 
-                        ? "opacity-45 hover:bg-white/2" 
-                        : isSelected 
-                          ? "bg-white/5 text-neon" 
-                          : "hover:bg-white/3"
-                    }`}
-                  >
-                    <td className="py-3 px-1 font-bold">
-                      #{shot.shot_number}
-                    </td>
-                    <td className="py-3 px-2">
-                      {shot.score !== null && shot.score !== undefined ? (
-                        <span className="inline-flex items-center gap-1">
-                          <span className="text-sky-400 font-bold text-sm">
-                            {shot.decimal_score !== null && shot.decimal_score !== undefined
-                              ? shot.decimal_score.toFixed(1)
-                              : shot.score}
-                          </span>
-                          {shot.boundary_status === "review_required" && (
-                            <span title="Line-break — review recommended" className="text-amber-400 text-[11px]">⚠</span>
-                          )}
-                        </span>
-                      ) : (
-                        <span className="text-gray-600">—</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-2">
-                      {shot.x_raw.toFixed(1)}px
-                    </td>
-                    <td className="py-3 px-2">
-                      {shot.y_raw.toFixed(1)}px
-                    </td>
-                    <td className="py-3 px-2">
-                      {shot.diameter_px.toFixed(1)}px
-                    </td>
-                    <td className="py-3 px-2">
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-1.5 h-1.5 rounded-full" style={{
-                          backgroundColor: shot.confidence > 0.85 ? "#10b981" : shot.confidence > 0.7 ? "#f59e0b" : "#ef4444"
-                        }} />
-                        <span>{(shot.confidence * 100).toFixed(0)}%</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-2">
-                      {shot.detection_method ? (
-                        <span className={`text-[11px] px-1.5 py-0.5 rounded border font-mono font-bold leading-none ${
-                          shot.detection_method.includes("sahi")
-                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                            : shot.detection_method.includes("yolov8")
-                              ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-400"
-                              : "bg-gray-500/10 border-white/10 text-gray-400"
-                        }`}>
-                          {shot.detection_method.replace("opencv+", "").toUpperCase()}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-gray-400 font-mono font-bold leading-none">
-                          OPENCV
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-2 text-gray-400">
-                      {formatTime(shot.created_at)}
-                    </td>
-                    <td className="py-3 px-2 text-right">
-                      <button
-                        onClick={(e) => toggleShotValidity(shot, e)}
-                        className={`p-1.5 rounded border transition-colors ${
-                          shot.is_valid 
-                            ? "border-emerald-500/10 text-emerald-400 hover:bg-emerald-400/10" 
-                            : "border-red-500/10 text-red-400 hover:bg-red-400/10"
-                        }`}
-                        title={shot.is_valid ? "Exclude Shot" : "Include Shot"}
-                      >
-                        {shot.is_valid ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                      </button>
-                    </td>
+      <div className="flex-1 overflow-y-auto max-h-[380px] pr-2 scrollbar-thin">
+        {activeSubTab === "shots" ? (
+          filteredShots.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-48 border border-dashed border-white/5 rounded-lg text-center">
+              <HelpCircle className="w-8 h-8 text-gray-600 mb-2" />
+              <p className="text-xs text-gray-500 font-mono">
+                {shots.length === 0 ? "No bullet holes detected yet" : "No shots match the active filters"}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto w-full scrollbar-thin">
+              <table className="w-full text-left text-xs font-mono whitespace-nowrap">
+                <thead>
+                  <tr className="border-b border-white/5 text-gray-400 uppercase text-[10px] pb-2">
+                    <th className="py-2 px-1">Shot</th>
+                    <th className="py-2 px-2">Position (mm)</th>
+                    <th className="py-2 px-2">Caliber</th>
+                    <th className="py-2 px-2">Score (Dec)</th>
+                    <th className="py-2 px-2">Method</th>
+                    <th className="py-2 px-2">Boundary</th>
+                    <th className="py-2 px-2">Timestamp</th>
+                    <th className="py-2 px-2 text-right">Action</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody>
+                  {filteredShots.map((shot) => {
+                    const isSelected = shot.id === selectedShotId;
+                    return (
+                      <tr
+                        key={shot.id}
+                        onMouseEnter={() => handleRowHover(shot.id)}
+                        onMouseLeave={() => handleRowHover(null)}
+                        onClick={() => handleRowHover(shot.id)}
+                        className={`border-b border-white/5 cursor-pointer transition-colors ${
+                          !shot.is_valid 
+                            ? "opacity-45 hover:bg-white/2" 
+                            : isSelected 
+                              ? "bg-white/5 text-neon" 
+                              : "hover:bg-white/3"
+                        }`}
+                      >
+                        <td className="py-3 px-1 font-bold">
+                          #{shot.shot_number}
+                        </td>
+                        <td className="py-3 px-2">
+                          {shot.x_calibrated !== null && shot.x_calibrated !== undefined && shot.y_calibrated !== null && shot.y_calibrated !== undefined ? (
+                            <span>{shot.x_calibrated.toFixed(1)}, {shot.y_calibrated.toFixed(1)}</span>
+                          ) : (
+                            <span className="text-gray-500">Uncalibrated</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-2">
+                          {shot.diameter_mm !== null && shot.diameter_mm !== undefined ? (
+                            <span>{shot.diameter_mm.toFixed(1)} mm</span>
+                          ) : (
+                            <span>{shot.diameter_px.toFixed(0)} px</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-2 font-bold text-white">
+                          {shot.score !== null && shot.score !== undefined ? (
+                            <span>{shot.score} <span className="text-[10px] font-normal text-gray-400">({shot.decimal_score?.toFixed(1) || "0.0"})</span></span>
+                          ) : (
+                            <span className="text-gray-500">-</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-2">
+                          {getMethodBadge(shot.detection_method)}
+                        </td>
+                        <td className="py-3 px-2">
+                          {getBoundaryBadge(shot.boundary_status)}
+                        </td>
+                        <td className="py-3 px-2 text-gray-400">
+                          {formatTime(shot.created_at)}
+                        </td>
+                        <td className="py-3 px-2 text-right">
+                          {userRole === "shooter" ? (
+                            <button
+                              onClick={(e) => handleMarkForReview(shot, e)}
+                              className={`p-1.5 rounded border transition-colors ${
+                                shot.boundary_status === "review_required"
+                                  ? "border-amber-500 bg-amber-950/40 text-amber-400 hover:bg-amber-900/40"
+                                  : "border-white/10 hover:bg-white/10 text-gray-400 hover:text-white"
+                              }`}
+                              title={shot.boundary_status === "review_required" ? "Marked for Review" : "Mark for Review"}
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <button
+                              onClick={(e) => toggleShotValidity(shot, e)}
+                              className={`p-1.5 rounded border transition-colors ${
+                                shot.is_valid 
+                                  ? "border-emerald-500/10 text-emerald-400 hover:bg-emerald-400/10" 
+                                  : "border-red-500/10 text-red-400 hover:bg-red-400/10"
+                              }`}
+                              title={shot.is_valid ? "Exclude Shot" : "Include Shot"}
+                            >
+                              {shot.is_valid ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : (
+          filteredCandidates.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-48 border border-dashed border-white/5 rounded-lg text-center">
+              <HelpCircle className="w-8 h-8 text-gray-600 mb-2" />
+              <p className="text-xs text-gray-500 font-mono">
+                {!candidates || candidates.length === 0 ? "No candidate proposals detected yet" : "No candidates match the active filters"}
+              </p>
+              {!candidates || candidates.length === 0 ? (
+                <p className="text-[10px] text-gray-600 font-mono mt-1 max-w-[200px]">
+                  Run target detection/fire capture to view intermediate CV proposal metrics.
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <div className="overflow-x-auto w-full scrollbar-thin">
+              <table className="w-full text-left text-xs font-mono whitespace-nowrap">
+                <thead>
+                  <tr className="border-b border-white/5 text-gray-400 uppercase text-[10px] pb-2">
+                    <th className="py-2 px-1">Candidate</th>
+                    <th className="py-2 px-2">Raw Pos (px)</th>
+                    <th className="py-2 px-2">Size (px)</th>
+                    <th className="py-2 px-2">CV Conf</th>
+                    <th className="py-2 px-2">Verifier</th>
+                    <th className="py-2 px-2 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCandidates.map((candidate, idx) => {
+                    return (
+                      <tr
+                        key={idx}
+                        className={`border-b border-white/5 transition-colors hover:bg-white/3`}
+                      >
+                        <td className="py-3 px-1 font-bold text-gray-400">
+                          #C{idx + 1}
+                        </td>
+                        <td className="py-3 px-2 text-gray-300">
+                          {candidate.x_raw.toFixed(1)}, {candidate.y_raw.toFixed(1)}
+                        </td>
+                        <td className="py-3 px-2 text-gray-300">
+                          {candidate.diameter_px.toFixed(1)} px
+                        </td>
+                        <td className="py-3 px-2 font-bold text-white">
+                          {(candidate.confidence * 100).toFixed(0)}%
+                        </td>
+                        <td className="py-3 px-2 text-gray-400">
+                          <span className="font-mono bg-white/5 px-1.5 py-0.5 rounded border border-white/10 text-[10px]">
+                            {candidate.verification_method}
+                          </span>
+                        </td>
+                        <td className="py-3 px-2 text-right">
+                          {candidate.is_verified ? (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] bg-emerald-950/40 text-emerald-400 border border-emerald-500/20 font-bold uppercase tracking-wider">
+                              Confirmed
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] bg-red-950/40 text-red-400 border border-red-500/20 font-bold uppercase tracking-wider">
+                              Rejected
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
         )}
       </div>
     </div>

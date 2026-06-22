@@ -329,13 +329,46 @@ class CameraService:
             except Exception as e:
                 logger.error(f"Failed to calibrate homography from detected paper borders: {e}")
 
-        # No blind fallback: a baseline captured without AprilTags or a detectable paper
-        # outline (e.g. wrong camera selected) would poison every subsequent detection.
-        logger.error(
-            "Calibration failed: no AprilTags and no paper outline detected in frame. "
-            "Check that the correct camera is selected and the target is fully visible."
-        )
-        return False
+        # Fallback for tag-less targets (e.g. a printed Figure-11 with no AprilTags, or a target
+        # that fills the frame so there's no clean 4-corner paper border). We capture a centered
+        # square crop resized to 1000x1000 instead of hard-failing. Differencing still works because
+        # the camera is fixed and the before/after frames are ORB-aligned at detection time.
+        #
+        # Guard: reject a near-black / blank frame (the old "wrong camera = selfie/black" bug) so a
+        # genuinely empty feed still fails loudly rather than poisoning the baseline.
+        try:
+            mean_brightness = float(frame_to_calibrate.mean())
+            if mean_brightness < 12.0:
+                logger.error(f"Calibration fallback refused: frame is near-black (mean={mean_brightness:.1f}).")
+                return False
+
+            h, w = frame_to_calibrate.shape[:2]
+            crop_size = min(h, w)
+            startY, startX = (h - crop_size) // 2, (w - crop_size) // 2
+            rect = np.array([
+                [startX, startY], [startX + crop_size - 1, startY],
+                [startX + crop_size - 1, startY + crop_size - 1], [startX, startY + crop_size - 1],
+            ], dtype="float32")
+            dst = np.array([[0, 0], [999, 0], [999, 999], [0, 999]], dtype="float32")
+            M = cv2.getPerspectiveTransform(rect, dst)
+            rectified_target = cv2.warpPerspective(frame_to_calibrate, M, (1000, 1000), flags=cv2.INTER_LANCZOS4)
+            baseline_name = f"baseline_{session_id}.jpg"
+            file_path = os.path.join(settings.UPLOAD_DIR, baseline_name)
+            cv2.imwrite(file_path, rectified_target, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
+            with self.lock:
+                self.homography_matrix = M
+                self.calibrated_baseline = rectified_target
+                self.active_session_id = session_id
+                self.is_calibrated = True
+                self.calibration_method = "fallback_crop"
+            logger.warning(
+                "No AprilTags / paper border found — calibrated via centered-crop fallback. "
+                "For accurate scoring zones, add AprilTags to the target corners."
+            )
+            return True
+        except Exception as e:
+            logger.error(f"Centered-crop fallback calibration failed: {e}")
+            return False
 
     def capture_before_fire(self, session_id: str) -> Optional[np.ndarray]:
         with self.lock:

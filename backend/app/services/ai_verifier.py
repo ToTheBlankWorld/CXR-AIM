@@ -22,6 +22,8 @@ class AIVerifier:
         self.device = "cpu"
         self.last_img_id = None
         self.last_detections = []
+        # When False, the verifier is bypassed: every OpenCV candidate is auto-accepted.
+        self.enabled = True
         
         if YOLO_AVAILABLE:
             import torch
@@ -67,6 +69,10 @@ class AIVerifier:
         Crops a Region of Interest (ROI) around the candidate centroid, 
         runs YOLOv8s or SAHI verification, and returns (is_verified, confidence, class_name).
         """
+        if not self.enabled:
+            # Verifier bypassed by config: accept the OpenCV candidate as-is.
+            return True, 0.85, "verifier_bypassed"
+
         if not YOLO_AVAILABLE or self.model is None:
             # Fallback mode: automatically approve OpenCV candidates with 100% confidence
             return True, 0.85, "opencv_fallback"

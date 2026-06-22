@@ -177,7 +177,12 @@ async def create_session(session_in: schemas.SessionCreate, db: AsyncSession = D
         description=session_in.description,
         status="active",
         target_type=session_in.target_type or "figure_11",
-        bullet_caliber=session_in.bullet_caliber or 5.56
+        bullet_caliber=session_in.bullet_caliber or 5.56,
+        unit_number=session_in.unit_number,
+        session_date=session_in.session_date,
+        session_range=session_in.session_range,
+        drill_type=session_in.drill_type,
+        bullets_per_drill=session_in.bullets_per_drill,
     )
     db.add(session)
     await db.commit()
@@ -698,6 +703,125 @@ async def camera_disconnect():
     return {"success": True}
 
 
+# --- Additive controls (camera zoom, AI-verifier config, shot review) ---
+
+@app.post("/camera/zoom")
+@app.post(f"{settings.API_V1_STR}/camera/zoom")
+async def camera_zoom(factor: float = 1.0):
+    """Sets the digital zoom factor applied to the live capture loop (1.0 = no zoom)."""
+    camera_service.zoom_factor = max(1.0, min(float(factor), 5.0))
+    return {"success": True, "zoom_factor": camera_service.zoom_factor}
+
+
+@app.get("/config/ai-verifier")
+@app.get(f"{settings.API_V1_STR}/config/ai-verifier")
+async def get_ai_verifier_config():
+    """Returns whether YOLO/SAHI verification is active or bypassed."""
+    from app.services.ai_verifier import ai_verifier, YOLO_AVAILABLE
+    return {"enabled": bool(ai_verifier.enabled), "yolo_available": YOLO_AVAILABLE,
+            "active_model_path": ai_verifier.model_path}
+
+
+@app.post("/config/ai-verifier")
+@app.post(f"{settings.API_V1_STR}/config/ai-verifier")
+async def set_ai_verifier_config(enabled: bool = True):
+    """Enables/bypasses the YOLO/SAHI verification layer (OpenCV candidates always still run)."""
+    from app.services.ai_verifier import ai_verifier
+    ai_verifier.enabled = bool(enabled)
+    logger.info(f"AI verifier set to {'ENABLED' if ai_verifier.enabled else 'BYPASSED'}")
+    return {"success": True, "enabled": ai_verifier.enabled}
+
+
+@app.get("/shots/review", response_model=List[schemas.ShotResponse])
+@app.get(f"{settings.API_V1_STR}/shots/review")
+async def get_shots_for_review(db: AsyncSession = Depends(get_db)):
+    """Lists shots flagged for manual review (line-break boundary cases) in the active session."""
+    result = await db.execute(select(models.Session).where(models.Session.status == "active"))
+    session = result.scalars().first()
+    if not session:
+        return []
+    shots_res = await db.execute(
+        select(models.Shot)
+        .where(models.Shot.session_id == session.id)
+        .where(models.Shot.boundary_status == "review_required")
+        .options(selectinload(models.Shot.detection))
+        .order_by(models.Shot.shot_number.asc())
+    )
+    return [build_shot_response(s, s.detection) for s in shots_res.scalars().all()]
+
+
+@app.patch("/shots/{shot_id}", response_model=schemas.ShotResponse)
+@app.patch(f"{settings.API_V1_STR}/shots/{{shot_id}}")
+async def update_shot(shot_id: str, update_in: schemas.ShotUpdate, db: AsyncSession = Depends(get_db)):
+    """Manually update a shot's validity / boundary decision (operator review)."""
+    result = await db.execute(
+        select(models.Shot).where(models.Shot.id == shot_id).options(selectinload(models.Shot.detection))
+    )
+    shot = result.scalars().first()
+    if not shot:
+        raise HTTPException(status_code=404, detail="Shot not found")
+    if update_in.is_valid is not None:
+        shot.is_valid = update_in.is_valid
+    if update_in.boundary_status is not None:
+        shot.boundary_status = update_in.boundary_status
+    await db.commit()
+    await db.refresh(shot)
+    await ws_manager.broadcast_to_session(shot.session_id, {
+        "event": "SHOT_UPDATED",
+        "data": {"shot_id": shot.id, "is_valid": shot.is_valid, "boundary_status": shot.boundary_status},
+    })
+    return build_shot_response(shot, shot.detection)
+
+
+# --- Camera endpoint aliases (compat for the role-based dashboard UI) ---
+# These map the dashboard's camera verb names onto the existing capture pipeline.
+# They are thin wrappers — detection/OpenCV/YOLO logic is unchanged.
+
+@app.post(f"{settings.API_V1_STR}/camera/start")
+async def camera_start(source: str = "0", session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    return await camera_connect(source=source, session_id=session_id, db=db)
+
+
+@app.post(f"{settings.API_V1_STR}/camera/stop")
+async def camera_stop():
+    return await camera_disconnect()
+
+
+@app.get(f"{settings.API_V1_STR}/camera/ping")
+async def camera_ping():
+    return {
+        "online": camera_service.is_running,
+        "resolution": f"{camera_service.actual_width}x{camera_service.actual_height}",
+    }
+
+
+@app.post(f"{settings.API_V1_STR}/camera/calibrate")
+async def camera_calibrate(session_id: Optional[str] = None, bypass_apriltag: bool = False, db: AsyncSession = Depends(get_db)):
+    """Calibrates the target homography for the session (alias used by the dashboard)."""
+    if not session_id:
+        result = await db.execute(select(models.Session).where(models.Session.status == "active"))
+        session = result.scalars().first()
+        if not session:
+            raise HTTPException(status_code=400, detail="No active session found.")
+        session_id = session.id
+    if not camera_service.is_running or camera_service.current_frame is None:
+        raise HTTPException(status_code=400, detail="Camera is not connected or streaming.")
+    success = camera_service.calibrate_homography(session_id)
+    if not success:
+        raise HTTPException(status_code=400, detail="Calibration failed — ensure the target and AprilTags are visible.")
+    return {"success": True, "method": camera_service.calibration_method}
+
+
+@app.post(f"{settings.API_V1_STR}/camera/before_fire")
+async def camera_before_fire_alias(session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    return await capture_before_fire(session_id=session_id, db=db)
+
+
+@app.post(f"{settings.API_V1_STR}/camera/fire", response_model=schemas.CaptureAfterFireResponse)
+async def camera_fire_alias(session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    return await capture_after_fire(session_id=session_id, db=db)
+
+
 @app.post("/capture/before-fire")
 @app.post(f"{settings.API_V1_STR}/capture/before-fire")
 async def capture_before_fire(session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
@@ -942,7 +1066,7 @@ async def capture_after_fire(session_id: Optional[str] = None, db: AsyncSession 
     current_url = f"/static/uploads/{current_filename}"
     difference_url = f"/static/uploads/{diff_filename}"
 
-    # Broadcast image details
+    # Broadcast image details (CURRENT_IMAGE_UPDATED for legacy clients; FRAME_UPDATED for the dashboard)
     await ws_manager.broadcast_to_session(session_id, {
         "event": "CURRENT_IMAGE_UPDATED",
         "data": {
@@ -951,10 +1075,15 @@ async def capture_after_fire(session_id: Optional[str] = None, db: AsyncSession 
             "difference_url": difference_url
         }
     })
+    await ws_manager.broadcast_to_session(session_id, {
+        "event": "FRAME_UPDATED",
+        "data": {"current_frame_url": current_url, "difference_url": difference_url}
+    })
 
     return {
         "baseline_url": baseline_url,
         "current_url": current_url,
+        "current_frame_url": current_url,
         "difference_url": difference_url,
         "shots_detected": response_shots,
         "new_shots_count": len(response_shots)

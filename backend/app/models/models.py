@@ -22,6 +22,12 @@ class Session(Base):
     bullet_caliber = Column(Float, nullable=True, default=5.56)
     # Fitted template-mm -> observed-mm homography from the zone-alignment engine (per session).
     geometry_homography_json = Column(JSON, nullable=True)
+    # Optional session metadata (used by the role-based dashboard UI).
+    unit_number = Column(String(100), nullable=True)
+    session_date = Column(String(64), nullable=True)
+    session_range = Column(String(100), nullable=True)
+    drill_type = Column(String(50), nullable=True)
+    bullets_per_drill = Column(Integer, nullable=True)
 
     images = relationship("Image", back_populates="session", cascade="all, delete-orphan")
     shots = relationship("Shot", back_populates="session", cascade="all, delete-orphan")

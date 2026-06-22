@@ -9,6 +9,11 @@ class SessionBase(BaseModel):
 class SessionCreate(SessionBase):
     target_type: Optional[str] = "figure_11"
     bullet_caliber: Optional[float] = 5.56
+    unit_number: Optional[str] = None
+    session_date: Optional[str] = None
+    session_range: Optional[str] = None
+    drill_type: Optional[str] = None
+    bullets_per_drill: Optional[int] = None
 
 class SessionResponse(SessionBase):
     id: str
@@ -17,6 +22,11 @@ class SessionResponse(SessionBase):
     updated_at: datetime
     target_type: Optional[str] = None
     bullet_caliber: Optional[float] = None
+    unit_number: Optional[str] = None
+    session_date: Optional[str] = None
+    session_range: Optional[str] = None
+    drill_type: Optional[str] = None
+    bullets_per_drill: Optional[int] = None
 
     class Config:
         from_attributes = True
@@ -76,6 +86,10 @@ class ShotResponse(BaseModel):
     class Config:
         from_attributes = True
 
+class ShotUpdate(BaseModel):
+    is_valid: Optional[bool] = None
+    boundary_status: Optional[str] = None
+
 class StatisticsResponse(BaseModel):
     total_shots: int
     average_diameter_px: float
@@ -130,6 +144,7 @@ class TrainingRunResponse(BaseModel):
 class CaptureAfterFireResponse(BaseModel):
     baseline_url: Optional[str] = None
     current_url: Optional[str] = None
+    current_frame_url: Optional[str] = None  # alias of current_url for the dashboard UI
     difference_url: Optional[str] = None
     shots_detected: List[ShotResponse]
     new_shots_count: int

@@ -21,25 +21,12 @@
   --color-neon: var(--accent-neon);
   --color-red: var(--accent-red);
   --color-yellow: var(--accent-yellow);
-
-  /* Use the professional Inter typeface everywhere — including elements that
-     still use the `font-mono` utility — so the old "tech" monospace look is gone. */
-  --font-sans: var(--font-app), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-app), ui-sans-serif, system-ui, sans-serif;
-}
-
-/* Gentle global size bump for readability without breaking the layout. */
-html {
-  font-size: 17px;
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
-  font-family: var(--font-app), ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  /* Keep numbers aligned in tables/stats even with a proportional font. */
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.005em;
+  font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   overflow-x: hidden;
 }
 
