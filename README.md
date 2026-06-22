@@ -1,71 +1,75 @@
 # CXR-AIM — AI Marksmanship Analysis Platform
 
-**Computer-vision shooting-performance analytics: real-time bullet-hole detection, shot tracking, and training analytics over a private network.**
+**Computer-vision shooting-performance analytics: real-time bullet-hole detection, automatic scoring, and role-based training analytics over a private network.**
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-App%20Router-000000?logo=nextdotjs&logoColor=white)
 ![OpenCV](https://img.shields.io/badge/OpenCV-Difference%20Engine-5C3EE8?logo=opencv&logoColor=white)
 ![YOLOv8](https://img.shields.io/badge/YOLOv8s-Verification%20Layer-orange)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![CUDA](https://img.shields.io/badge/PyTorch-CUDA%20%2F%20CPU-EE4C2C?logo=pytorch&logoColor=white)
 
-CXR-AIM monitors a shooting target through a camera, detects each newly created bullet hole the moment it appears, registers every shot with full forensic metrics (position, diameter, confidence, contour), and streams results live to a web dashboard. It is built as a complete analytics platform — sessions, shot history, model registry, and training pipeline included — not a single-model demo.
+CXR-AIM watches a shooting target through a camera, detects each newly created bullet hole the moment it appears, **scores it against a configurable target template**, and streams everything live to a role-based web dashboard. It is a complete analytics platform — sessions, shot history, scoring, zone alignment, a model registry, and a GPU training pipeline — not a single-model demo.
 
 ---
 
 ## 🧠 Detection Architecture
 
-CXR-AIM deliberately does **not** run YOLO as the primary detector. The target is static; the only thing that changes is a new hole. A difference engine finds *what changed*, and YOLO verifies *whether it is a hole*:
+CXR-AIM deliberately does **not** run YOLO as the primary detector. The target is static; the only thing that changes is a new hole. A fast **OpenCV difference engine** finds *what changed*, and **YOLO verifies** *whether it is a hole*:
 
 ```
-            Live Camera Feed
-                   │
-        ┌──────────▼──────────┐
-        │   BEFORE-FIRE CAPTURE│  AprilTag detection (pupil-apriltags, tag36h11)
-        │  perspective-warped  │  → paper corner recovery → homography warp
-        │   1000×1000 baseline │  → rectified baseline registered to session
-        └──────────┬──────────┘
-                   │   ── shooter fires ──
-        ┌──────────▼──────────┐
-        │   AFTER-FIRE CAPTURE │  re-warped via AprilTags / stored homography
-        └──────────┬──────────┘
-                   │
-        ┌──────────▼──────────┐
-        │  OPENCV DIFF ENGINE  │  ORB re-alignment → brightness normalization
-        │                      │  → directed binary diff + absolute diff
-        │                      │  → AprilTag & dark-region exclusion masks
-        │                      │  → border filtering → morphology → contours
-        └──────────┬──────────┘
-                   │  candidate ROIs (area / circularity / solidity / aspect gates)
-        ┌──────────▼──────────┐
-        │  YOLOv8s VERIFICATION│  custom-trained "hole" model confirms or
-        │  (+ optional SAHI)   │  rejects each candidate; SAHI slicing kicks in
-        └──────────┬──────────┘  only for sub-threshold ROIs (off by default)
-                   │
-        ┌──────────▼──────────┐
-        │   SHOT REGISTRATION  │  dedup vs. session history → SQL persistence
-        └──────────┬──────────┘  → WebSocket broadcast → dashboard overlay
-                   ▼
-              Web Dashboard
+        Live Camera Feed
+               │
+   BEFORE FIRE ─► warp/calibrate ─► baseline ─┐
+               │                               ▼
+ shooter fires ─► AFTER FIRE ─► warp ─► current│
+               │                               ▼
+      ┌──────────  cv_engine.detect_holes()  ──────────┐
+      │ ORB align → background-agnostic difference →     │
+      │ edge/AprilTag jitter masking → morphology →      │
+      │ contour shape filters → CANDIDATES               │
+      └───────────────────────┬──────────────────────────┘
+                              ▼
+      ┌────── ai_verifier.verify_candidate_roi() ──────┐
+      │ custom YOLOv8s (full-image / ROI / SAHI) →       │
+      │ confirm or reject each candidate (or bypass)     │
+      └───────────────────────┬──────────────────────────┘
+                              ▼
+   dedup ─► SCORING ─► DB ─► WebSocket ─► dashboard overlay
 ```
 
-Key properties:
-
-- **AprilTags are detected with a dedicated AprilTag library** — never trained into YOLO. Multi-scale detection with CLAHE preprocessing recovers the target plane from as few as 3 visible tags (4th corner via parallelogram completion).
-- **The difference engine guarantees recall**; the YOLO layer guarantees precision. Tag regions, warp-seam borders, and pre-existing marks are masked out before candidates are ever generated.
-- **Every shot is traceable**: shot → detection metrics (area, circularity, solidity, aspect ratio, raw contour) → source image → session.
+**Key properties**
+- **Background-agnostic**: detects holes on white sheets *and* dark silhouettes (catches dark-on-white *and* light-on-black torn-paper edges).
+- **AprilTags** are found with a dedicated library (never trained into YOLO); tag regions and warp-seam edges are masked out of detection.
+- **YOLO is a verification layer** with a runtime **on/off toggle** (when bypassed, OpenCV candidates are accepted directly).
+- Runs on **GPU (CUDA) when available**, else CPU — for both training and inference.
 
 ---
 
 ## ✨ Features
 
-- **Single-command launch** — `python start_platform.py` provisions the venv, installs dependencies, and starts both servers with unified, color-coded logs.
-- **Live camera integration** — webcams, phone cameras (DroidCam etc.), or IP/RTSP stream URLs, with an MJPEG positioning preview and connection health warnings (e.g., detects a virtual camera broadcasting black frames).
-- **Before/After fire workflow** — one click captures a perspective-rectified baseline; one click after firing detects, verifies, and registers new holes. Calibration fails loudly rather than accepting a frame without a visible target.
-- **Interactive review station** — overlay / baseline / current / difference tabs plus a 2×2 compare grid, with clickable vector hole markers on an HTML5 canvas.
-- **Real-time telemetry** — WebSocket-pushed shot events, session statistics, camera and model status.
-- **Integrated training pipeline** — Pascal VOC → YOLO conversion, automatic train/val/test splits, dataset reports, one-click training runs from the dashboard, GPU auto-detection with CPU fallback.
-- **Model registry** — every training run records precision/recall/mAP50/mAP50-95; the active model version is tracked in the database, hot-reloaded into the verifier, and rollback-capable.
+### Detection & scoring
+- **Hybrid OpenCV + YOLOv8s pipeline** (difference engine → AI verification), GPU-accelerated.
+- **Automatic scoring** against target templates — concentric rings **and** rectangular zones, integer + ISSF decimal scores, with **line-break boundary verification** (certain / probable / review-required).
+- **Target Geometry Alignment** — detects the *real printed* scoring zones and fits a rotation+scale+translation transform so the scoring overlay snaps to the actual print (handles targets at any angle).
+- **Calibration**: AprilTag perspective warp → paper-contour fallback → centered-crop fallback (so a visible tag-less target still produces a usable baseline; a black/wrong-camera frame is rejected).
+
+### Role-based dashboard
+- **ADMIN / TRAINER / SHOOTER** roles with tailored views.
+- **TRAINER workspace**: *Live Monitoring* and a *Review Queue* of shots flagged for boundary verification (Approve / Exclude).
+- **Image Review Station** tabs: Markings/Overlay, Calibration/Homography, Homographed (rectified), Difference map, and comparisons — with the scoring-zone overlay drawn on the warped target.
+- **Confirmed Shots / Candidates / Statistics** tabs with filters (caliber, score, confidence, search), each shot showing position (mm), caliber, score, **detection method** (YOLO / SAHI / OpenCV / bypass), and boundary status.
+- **Target Designer**: create custom targets by drawing rectangular zones or concentric rings on an uploaded soft copy.
+- **Sound + toast alerts** on capture/detection events; **AI-verifier toggle**, **digital zoom**, and **shot validity review** persisted to the backend.
+
+### Camera & capture
+- Webcam index, **IP/RTSP URL**, or phone (DroidCam) sources.
+- Requests **full native resolution** from the source (1080p+/4K where supported) instead of the 640×480 default; reports the negotiated resolution and warns on low-res/black feeds.
+- MJPEG live preview, before/after capture workflow, digital zoom.
+
+### Training & model registry
+- **One-click / CLI YOLOv8s training** with a **CPU/GPU/AUTO device selector**, RAM-safe `--workers`, and automatic Pascal-VOC → YOLO dataset conversion + splits + reports.
+- **Model registry**: every run records precision/recall/mAP50/mAP50-95; the active model is tracked in the DB and **hot-swapped** into the live verifier on completion.
 
 ---
 
@@ -74,11 +78,11 @@ Key properties:
 | Layer | Technology |
 |---|---|
 | Backend | Python 3.12, FastAPI, Uvicorn, async SQLAlchemy 2.0 |
-| Computer vision | OpenCV (differencing, ORB registration, homography), pupil-apriltags |
-| AI verification | Ultralytics YOLOv8s, optional SAHI sliced inference, PyTorch (CUDA/CPU) |
-| Database | SQLite (development) / PostgreSQL (production, via Docker Compose) |
+| Computer vision | OpenCV (differencing, ORB registration, homography, zone detection), pupil-apriltags |
+| AI verification | Ultralytics YOLOv8s, optional SAHI, PyTorch (CUDA/CPU) |
+| Database | SQLite (development) / PostgreSQL-ready (Docker Compose) |
 | Frontend | Next.js (App Router), React, Zustand, Tailwind CSS, HTML5 Canvas |
-| Realtime | Native WebSockets, MJPEG camera streaming |
+| Realtime | Native WebSockets, MJPEG camera streaming, Web-Audio alerts |
 | Ops | Docker & Docker Compose, unified Python launcher |
 
 ---
@@ -89,43 +93,50 @@ Key properties:
 CXR-AIM/
 ├── backend/
 │   ├── app/
-│   │   ├── core/                   # Settings & async database session
-│   │   ├── models/                 # ORM: Session, Image, Shot, Detection,
-│   │   │                           #      ModelVersion, TrainingRun
-│   │   ├── schemas/                # Pydantic request/response schemas
+│   │   ├── core/                    # Settings + async DB session + additive migrations
+│   │   ├── models/                  # ORM: Session, Image, Shot, Detection, ModelVersion, TrainingRun
+│   │   ├── schemas/                 # Pydantic request/response schemas
 │   │   ├── services/
-│   │   │   ├── cv_engine.py        # OpenCV difference engine (candidate detection)
-│   │   │   ├── ai_verifier.py      # YOLOv8s / SAHI verification layer
-│   │   │   ├── apriltag_service.py # AprilTag detection & perspective warp
-│   │   │   ├── camera_service.py   # Camera lifecycle, calibration, capture
-│   │   │   └── ws_manager.py       # WebSocket session broadcaster
-│   │   └── main.py                 # FastAPI application & routes
-│   └── run.py                      # Uvicorn dev runner (auto-reload)
-├── frontend/                       # Next.js dashboard
+│   │   │   ├── cv_engine.py         # OpenCV difference engine (candidate detection)
+│   │   │   ├── ai_verifier.py       # YOLOv8s / SAHI verification (+ on/off toggle)
+│   │   │   ├── apriltag_service.py  # AprilTag detection & perspective warp
+│   │   │   ├── camera_service.py    # Camera lifecycle, calibration, capture, zoom
+│   │   │   ├── scoring_service.py   # Warped-px → mm scoring, projected zones, calibration debug
+│   │   │   ├── zone_geometry.py     # Target Geometry Alignment (zone homography fit)
+│   │   │   └── ws_manager.py        # WebSocket broadcaster
+│   │   ├── scoring/                 # target_definition, scoring_engine, boundary_verification,
+│   │   │                            #   coordinate_transformer (pure scoring logic)
+│   │   └── main.py                  # FastAPI app & all routes
+│   ├── configs/targets/             # Target templates (figure_11, issf_10m_air_rifle, …)
+│   └── run.py                       # Uvicorn dev runner (auto-reload)
+├── frontend/                        # Next.js role-based dashboard
 │   └── src/
-│       ├── app/                    # Pages & global styles
-│       ├── components/dashboard/   # Review station, shot table, telemetry
-│       └── store/                  # Zustand global state
-├── dataset_pipeline.py             # Pascal VOC → YOLO conversion, splits, reports
-├── train.py                        # YOLOv8s training + model registry integration
-├── inference.py                    # Standalone CLI inference on image pairs
+│       ├── app/                     # page.tsx (dashboard), layout, globals
+│       ├── components/dashboard/    # LiveTargetView, ShotTable, OverviewCards, StatsPanel,
+│       │                            #   ConnectionStatus, TargetPreview, ToastHost
+│       ├── lib/sound.ts             # Web-Audio alert tones
+│       └── store/useStore.ts        # Zustand global state
+├── dataset_pipeline.py              # Pascal VOC → YOLO conversion, splits, dataset report
+├── train.py                         # YOLOv8s training + model-registry registration + hot-swap
+├── inference.py                     # Standalone CLI inference on an image pair
 ├── scripts/
-│   ├── verify_detection.py         # Offline pipeline regression check
-│   └── probe_cams.py               # Enumerate working camera indices/backends
+│   ├── verify_detection.py          # Offline detection regression check
+│   └── probe_cams.py                # Enumerate working camera indices/backends
 ├── docs/
-│   └── frontend-blueprint.md       # Frontend specification & rebuild reference
-├── docker-compose.yml              # Full stack + PostgreSQL
-├── requirements.txt                # Unified backend dependency list
-└── start_platform.py               # One-command platform launcher
+│   ├── ARCHITECTURE.md              # Full architecture & per-pipeline module map
+│   └── frontend-blueprint.md        # Frontend specification reference
+├── docker-compose.yml               # Full stack + PostgreSQL
+├── requirements.txt                 # Backend deps (incl. CUDA PyTorch index)
+└── start_platform.py                # One-command launcher
 ```
 
-> **Not in git (by design):** `dataset/` (raw annotated images), `datasets/` (generated YOLO splits), `runs/` & `backend/uploads/models/` (training artifacts), `*.pt` weights, `uploads/` captures, and `*.db` databases. See [Training](#-training--model-registry) for how these are produced.
+> **Not in git (by design):** `dataset/`, `datasets/`, `runs/`, `backend/uploads/`, `*.pt` weights, `*.db`. See [Training](#-training--model-registry).
 
 ---
 
 ## 🚀 Quick Start
 
-**Prerequisites:** Python 3.12+, Node.js 18+.
+**Prerequisites:** Python 3.12+, Node.js 18+. NVIDIA GPU optional (CUDA auto-detected).
 
 ```bash
 git clone https://github.com/ToTheBlankWorld/CXR-AIM.git
@@ -133,53 +144,45 @@ cd CXR-AIM
 python start_platform.py
 ```
 
-The launcher creates `backend/venv`, installs Python and npm dependencies, then starts:
-
+The launcher provisions `backend/venv`, installs Python + npm deps, then starts:
 - **Dashboard** → http://localhost:3000
 - **API + Swagger docs** → http://localhost:8000/docs
 
-Press `Ctrl+C` in the launcher terminal for a clean shutdown of both servers.
+`Ctrl+C` in the launcher terminal cleanly stops both servers.
+
+> **GPU note:** `requirements.txt` pins the CUDA PyTorch wheel (`--extra-index-url .../cu124`). On a machine without an NVIDIA GPU it falls back to CPU automatically.
 
 ---
 
-## 📷 Shooting Session Workflow
+## 📷 Session Workflow
 
-1. **Connect camera** — enter a source index (`0`, `1`, …) or stream URL and click **CONNECT CAMERA**. Use `scripts/probe_cams.py` to discover which index belongs to which device.
-2. **Position target** — confirm the target sheet and all four AprilTags are visible and well lit in the live preview.
-3. **Before Fire** — captures and registers the perspective-rectified baseline. If no AprilTags or paper outline are detected (wrong camera, target out of frame), calibration is rejected with a clear error.
-4. **Fire.**
-5. **After Fire** — captures the current frame, aligns it to the baseline, runs the difference engine, verifies candidates with YOLOv8s, registers the new shots, and updates the dashboard in real time.
-6. Repeat steps 4–5 per shot or volley; **CLEAR MARKS** resets the canvas.
-
-> **Phone cameras (DroidCam):** start the DroidCam phone app *and* connect the desktop client before connecting in CXR-AIM. If the virtual camera is idle, the platform reports a "near-black frames" warning instead of silently capturing the placeholder screen.
+1. **New Session** — set name, target template, and bullet caliber.
+2. **Connect camera** — index (`0`, `1`), IP/RTSP URL, or DroidCam. Use `scripts/probe_cams.py` to find indices; the connect response reports the negotiated resolution.
+3. **Calibrate / Before Fire** — captures and registers the perspective-rectified baseline. With AprilTags it uses the true homography; without, it falls back to paper-contour or a centered crop (a black/wrong-camera frame is rejected).
+4. *(optional)* **Align Zones to Real Target** — fits the scoring zones to the actual print.
+5. **Fire**, then **Trigger Fired / After Fire** — detects, verifies, scores, and registers new shots; the overlay, shot table, scores, and alerts update live.
+6. Flagged (line-break) shots appear in the **Trainer → Review Queue** for Approve/Exclude.
 
 ---
 
 ## 🎓 Training & Model Registry
 
-The verification model is trained on your own targets — the dataset is replaceable without code changes.
+The verification model is trained on your own targets; the dataset is swappable without code changes.
 
-1. **Provide data** in `dataset/` as image + Pascal VOC XML pairs annotating the single class `hole`:
-   ```
-   dataset/
-   ├── IMG_0001.jpg
-   ├── IMG_0001.xml
-   └── ...
-   ```
-2. **Build the YOLO dataset** (also runs automatically before training):
+1. **Provide data** in `dataset/` as image + Pascal VOC XML pairs annotating the `hole` class.
+2. **Build + train** (auto-runs the dataset pipeline first):
    ```bash
-   python dataset_pipeline.py
+   python train.py --epochs 50 --device auto --workers 2
    ```
-   Produces `datasets/images`, `datasets/labels`, `dataset.yaml`, and JSON/Markdown dataset reports with split counts and class distribution.
-3. **Train** — from the dashboard's training panel, via API, or CLI:
-   ```bash
-   python train.py --epochs 50 --batch 8 --img-size 640
-   ```
-   GPU is auto-detected (CUDA) with CPU fallback. On completion the run's metrics are parsed, a new `ModelVersion` is registered as active in the database, and the live verifier hot-swaps to the new weights — no restart required.
-4. **Verify offline** before going live:
+   - `--device` — `auto` (GPU if available), `gpu`/`cpu`.
+   - `--workers` — dataloader workers; **lower to 2 if you hit out-of-memory** on high-res images.
+   - On completion: metrics parsed → new `ModelVersion` set active → live verifier hot-swapped.
+3. **Verify offline** before going live:
    ```bash
    python scripts/verify_detection.py path/to/baseline.jpg path/to/capture.jpg
    ```
+
+You can also launch training from the dashboard's training panel (CPU/GPU/AUTO selector).
 
 ---
 
@@ -188,51 +191,57 @@ The verification model is trained on your own targets — the dataset is replace
 ### Camera & capture
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/v1/camera/connect?source=0` | Connect a camera source (returns health warnings) |
-| `POST` | `/api/v1/camera/disconnect` | Release the camera |
+| `POST` | `/api/v1/camera/connect` · `/camera/start` | Connect a source (reports resolution + warnings) |
+| `POST` | `/api/v1/camera/disconnect` · `/camera/stop` | Release the camera |
 | `GET`  | `/api/v1/camera/stream` | Live MJPEG preview |
-| `POST` | `/api/v1/capture/before-fire` | Calibrate + register the session baseline |
-| `POST` | `/api/v1/capture/after-fire` | Capture, detect, verify, and register new shots |
-| `POST` | `/api/v1/detect` | Re-run detection on stored baseline/capture |
+| `POST` | `/api/v1/camera/zoom?factor=` | Digital zoom |
+| `POST` | `/api/v1/camera/calibrate` | Calibrate target homography |
+| `POST` | `/api/v1/capture/before-fire` · `/camera/before_fire` | Register the baseline |
+| `POST` | `/api/v1/capture/after-fire` · `/camera/fire` | Capture, detect, verify, score |
+| `GET`  | `/api/v1/camera/ping` | Camera online state + resolution |
 
-### Sessions & telemetry
+### Sessions, shots & scoring
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/v1/sessions` | Create a session (completes any active one) |
-| `GET`  | `/api/v1/sessions/active` | Current active session |
-| `GET`  | `/api/v1/shots` | Shots in the active session |
+| `POST` / `GET` | `/api/v1/sessions` · `/sessions/active` | Create / fetch active session |
+| `PUT`  | `/api/v1/sessions/{id}/target` | Set target template + caliber |
+| `GET`  | `/api/v1/sessions/{id}/projected-zones` | Scoring zones in warped-pixel space |
+| `POST` | `/api/v1/sessions/{id}/detect-zones` | Fit zone-geometry alignment to the print |
+| `GET`  | `/api/v1/shots` · `/shots/review` | Active-session shots / review queue |
+| `PATCH`| `/api/v1/shots/{id}` | Update validity / boundary decision |
 | `GET`  | `/api/v1/statistics` | Aggregated session statistics |
-| `GET`  | `/api/v1/health` | System, camera, and model status |
 
-### Training & models
+### Targets, config, training & models
 | Method | Endpoint | Description |
 |---|---|---|
+| `GET` / `POST` | `/api/v1/targets` · `/targets/{id}` | List / create / fetch target templates |
+| `GET` / `POST` | `/api/v1/config/ai-verifier` | Get / toggle YOLO verification |
 | `POST` | `/api/v1/train` | Launch a background training run |
-| `GET`  | `/api/v1/training/runs` | Training run history & status |
-| `GET`  | `/api/v1/training/dataset-stats` | Dataset distribution report |
-| `GET`  | `/api/v1/models` | All registered model versions with metrics |
-| `GET`  | `/api/v1/models/active` | Currently active verification model |
+| `GET`  | `/api/v1/training/runs` · `/training/devices` · `/training/dataset-stats` | Training telemetry |
+| `GET`  | `/api/v1/models` · `/models/active` | Model registry |
+| `GET`  | `/api/v1/health` | System / camera / GPU status |
 
 ### Realtime
 | Protocol | Endpoint | Events |
 |---|---|---|
-| WebSocket | `/ws/session/{session_id}` | `SHOT_DETECTED`, `BASELINE_UPLOADED`, `CURRENT_IMAGE_UPDATED`, `SHOTS_CLEARED` |
+| WebSocket | `/ws/session/{id}` | `SHOT_DETECTED`, `SHOT_UPDATED`, `BASELINE_UPLOADED`, `CURRENT_IMAGE_UPDATED`, `FRAME_UPDATED`, `SHOTS_CLEARED`, `ZONES_ALIGNED` |
 
-Full interactive documentation: **http://localhost:8000/docs**.
+Full interactive docs: **http://localhost:8000/docs**.
 
 ---
 
 ## ⚙️ Configuration
 
-Settings live in `backend/app/core/config.py` (overridable via environment variables):
+Settings live in `backend/app/core/config.py` (env-overridable):
 
 | Setting | Default | Description |
 |---|---|---|
-| `DATABASE_URL` | SQLite in `data/` | Swap to `postgresql+asyncpg://...` for production |
-| `UPLOAD_DIR` | `uploads` | Capture and baseline storage |
+| `DATABASE_URL` | SQLite in `data/` | Swap to `postgresql+asyncpg://…` for production |
+| `UPLOAD_DIR` | `uploads` | Capture / baseline / debug image storage |
 | `SAHI_ENABLED` | `false` | Sliced inference for tiny candidate ROIs |
-| `SAHI_MIN_ROI_SIZE` | `32.0` | ROI size (px) below which SAHI is used when enabled |
 | `CORS_ORIGINS` | `*` | Restrict to the dashboard origin in production |
+
+DB columns added after the initial schema are applied automatically and idempotently by `core/database.py::run_additive_migrations()` (safe on existing databases).
 
 ---
 
@@ -242,15 +251,18 @@ Settings live in `backend/app/core/config.py` (overridable via environment varia
 docker-compose up --build
 ```
 
-Runs the backend, frontend, and a PostgreSQL service (port `5432`).
+Runs backend, frontend, and a PostgreSQL service (port `5432`).
 
 ---
 
 ## 🗺️ Roadmap
 
+- [ ] **Tag-less target detection** (YOLO bounding-box or segmentation) — locate & crop the target without AprilTags
+- [ ] Train the verifier on **warped 1000×1000** frames to close the raw-photo → warped-image domain gap
 - [ ] Shooter posture analysis (Camera B — depth camera module)
-- [ ] Multi-camera / multi-target lane support
-- [ ] Millimeter-true calibration from known AprilTag spacing
-- [ ] Session comparison, heatmaps, and performance prediction
-- [ ] Real-time scoring and AI coaching
-- [ ] Mobile dashboard
+- [ ] Multi-camera / multi-target lanes
+- [ ] Session comparison, heatmaps, performance prediction, mobile dashboard
+
+---
+
+*See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full architecture and a per-pipeline module map (exactly which scripts power detection, scoring, alignment, camera, and training).*
