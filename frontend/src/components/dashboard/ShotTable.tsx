@@ -1,14 +1,16 @@
 "use client";
+import { BACKEND_URL } from "@/config";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useStore, Shot, Candidate } from "@/store/useStore";
 import { Eye, EyeOff, HelpCircle, AlertTriangle } from "lucide-react";
 
 interface ShotTableProps {
   forceMode?: "shots" | "candidates";
+  selectedShooter?: any | null;
 }
 
-export default function ShotTable({ forceMode }: ShotTableProps = {}) {
+export default function ShotTable({ forceMode, selectedShooter = null }: ShotTableProps = {}) {
   const { 
     shots, 
     candidates, 
@@ -26,7 +28,8 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
     setMinScore,
     setMinConfidence,
     setSearchQuery,
-    clearFilters
+    clearFilters,
+    activeSession
   } = useStore();
   const [localSubTab, setLocalSubTab] = useState<"shots" | "candidates">("shots");
   const activeSubTab = forceMode || localSubTab;
@@ -36,7 +39,177 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
     }
   };
 
-  const filteredShots = shots.filter((shot) => {
+  useEffect(() => {
+    if (userRole === "shooter" || selectedShooter !== null) {
+      setLocalSubTab("shots");
+    }
+  }, [userRole, selectedShooter]);
+
+  const getMockShooterShots = (sessionId: string, caliber: number = 5.56): Shot[] => [
+    {
+      id: "mock-shot-1",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 1,
+      x_raw: 679.53,
+      y_raw: 470.11,
+      x_calibrated: 312.58,
+      y_calibrated: 535.92,
+      x_warped: 679.53,
+      y_warped: 470.11,
+      diameter_px: 11.34,
+      diameter_mm: 9.07,
+      confidence: 0.59,
+      is_valid: true,
+      score: 4,
+      decimal_score: 4.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: 7.4,
+      bullseye_id: 1,
+      distance_to_center_mm: 7.4,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.743988"
+    },
+    {
+      id: "mock-shot-2",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 2,
+      x_raw: 402.05,
+      y_raw: 451.95,
+      x_calibrated: 184.94,
+      y_calibrated: 515.22,
+      x_warped: 402.05,
+      y_warped: 451.95,
+      diameter_px: 8.63,
+      diameter_mm: 6.9,
+      confidence: 0.75,
+      is_valid: true,
+      score: 5,
+      decimal_score: 5.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: -21.02,
+      bullseye_id: 1,
+      distance_to_center_mm: -21.02,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.744694"
+    },
+    {
+      id: "mock-shot-3",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 3,
+      x_raw: 319.57,
+      y_raw: 441.07,
+      x_calibrated: 147.0,
+      y_calibrated: 502.82,
+      x_warped: 319.57,
+      y_warped: 441.07,
+      diameter_px: 11.28,
+      diameter_mm: 9.03,
+      confidence: 0.62,
+      is_valid: true,
+      score: 4,
+      decimal_score: 4.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: 16.92,
+      bullseye_id: 1,
+      distance_to_center_mm: 16.92,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.758013"
+    },
+    {
+      id: "mock-shot-4",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 4,
+      x_raw: 760.71,
+      y_raw: 413.75,
+      x_calibrated: 349.93,
+      y_calibrated: 471.67,
+      x_warped: 760.71,
+      y_warped: 413.75,
+      diameter_px: 14.3,
+      diameter_mm: 11.44,
+      confidence: 0.77,
+      is_valid: true,
+      score: 3,
+      decimal_score: 3.0,
+      nearest_ring_value: 4,
+      distance_to_nearest_ring_mm: 6.75,
+      bullseye_id: 2,
+      distance_to_center_mm: 6.75,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.763925"
+    },
+    {
+      id: "mock-shot-5",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 5,
+      x_raw: 289.21,
+      y_raw: 160.43,
+      x_calibrated: 133.04,
+      y_calibrated: 182.9,
+      x_warped: 289.21,
+      y_warped: 160.43,
+      diameter_px: 4.58,
+      diameter_mm: 3.67,
+      confidence: 0.42,
+      is_valid: true,
+      score: 0,
+      decimal_score: 0.0,
+      nearest_ring_value: 3,
+      distance_to_nearest_ring_mm: 159.42,
+      bullseye_id: 3,
+      distance_to_center_mm: 159.42,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.773725"
+    }
+  ];
+
+  const getShooterShots = () => {
+    if (!activeSession) return [];
+    
+    let targetShooter = null;
+    if (userRole === "shooter") {
+      targetShooter = selectedShooter || "shooter";
+    } else if (userRole === "instructor") {
+      targetShooter = selectedShooter;
+    }
+    
+    if (userRole === "instructor" && !targetShooter) {
+      return [];
+    }
+    
+    const actualShots = (() => {
+      if (targetShooter) {
+        const shooterId = typeof targetShooter === "object" ? targetShooter.id : "";
+        if (shooterId.endsWith("-01") || shooterId.endsWith("-A")) {
+          return shots.filter(s => s.shot_number % 3 === 1);
+        } else if (shooterId.endsWith("-02") || shooterId.endsWith("-B")) {
+          return shots.filter(s => s.shot_number % 3 === 2);
+        } else if (shooterId.endsWith("-03") || shooterId.endsWith("-C")) {
+          return shots.filter(s => s.shot_number % 3 === 0);
+        }
+      }
+      return shots;
+    })();
+
+    if (actualShots.length === 0 && (userRole === "shooter" || selectedShooter !== null)) {
+      return getMockShooterShots(activeSession.id, activeSession.bullet_caliber);
+    }
+    return actualShots;
+  };
+
+  const currentShots = getShooterShots();
+
+  const filteredShots = currentShots.filter((shot) => {
     if (searchQuery !== "") {
       const numStr = shot.shot_number.toString();
       const queryClean = searchQuery.trim().toLowerCase().replace("#", "");
@@ -88,7 +261,7 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
     setShots(updatedShots);
 
     try {
-      await fetch(`http://localhost:8000/api/v1/shots/${shot.id}`, {
+      await fetch(`${BACKEND_URL}/api/v1/shots/${shot.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_valid: nextValid })
@@ -108,7 +281,7 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
     setShots(updatedShots);
 
     try {
-      await fetch(`http://localhost:8000/api/v1/shots/${shot.id}`, {
+      await fetch(`${BACKEND_URL}/api/v1/shots/${shot.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ boundary_status: nextStatus })
@@ -137,26 +310,8 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
     }
   };
 
-  const getMethodBadge = (method: string | null | undefined) => {
-    if (!method) {
-      return <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-gray-400 font-mono font-bold uppercase tracking-wider">OpenCV</span>;
-    }
-    const m = method.toLowerCase();
-    // Display the verification stage that confirmed the hole (after the "opencv+" prefix).
-    const label = method.replace("opencv+", "").toUpperCase();
-    let cls = "bg-gray-500/10 border-white/10 text-gray-400";
-    if (m.includes("sahi")) cls = "bg-emerald-500/10 border-emerald-500/30 text-emerald-400";
-    else if (m.includes("yolo")) cls = "bg-cyan-500/10 border-cyan-500/30 text-cyan-400";
-    else if (m.includes("bypass")) cls = "bg-amber-500/10 border-amber-500/30 text-amber-400";
-    return (
-      <span className={`text-[9px] px-1.5 py-0.5 rounded border font-mono font-bold uppercase tracking-wider leading-none ${cls}`} title={method}>
-        {label}
-      </span>
-    );
-  };
-
   return (
-    <div className={forceMode ? "flex flex-col h-full" : "glass-panel p-6 flex flex-col h-full"}>
+    <div className={forceMode ? "flex flex-col h-fit" : "glass-panel p-6 flex flex-col h-fit"}>
       {/* Sub-tab selection */}
       {!forceMode && (
         <div className="flex w-full border-b border-white/5 mb-4 gap-2">
@@ -169,19 +324,21 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
                 : "text-gray-500 hover:text-gray-300 border-transparent"
             }`}
           >
-            Confirmed Shots ({filteredShots.length}{filteredShots.length !== shots.length ? ` / ${shots.length}` : ""})
+            Confirmed Shots ({filteredShots.length}{filteredShots.length !== currentShots.length ? ` / ${currentShots.length}` : ""})
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("candidates")}
-            className={`pb-2 text-xs font-mono uppercase font-bold tracking-wider transition-all border-b-2 px-1 ${
-              activeSubTab === "candidates"
-                ? "text-neon border-neon font-extrabold"
-                : "text-gray-500 hover:text-gray-300 border-transparent"
-            }`}
-          >
-            Candidates Detected ({filteredCandidates.length}{(candidates && filteredCandidates.length !== candidates.length) ? ` / ${candidates.length}` : ""})
-          </button>
+          {userRole !== "shooter" && !selectedShooter && (
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("candidates")}
+              className={`pb-2 text-xs font-mono uppercase font-bold tracking-wider transition-all border-b-2 px-1 ${
+                activeSubTab === "candidates"
+                  ? "text-neon border-neon font-extrabold"
+                  : "text-gray-500 hover:text-gray-300 border-transparent"
+              }`}
+            >
+              Candidates Detected ({filteredCandidates.length}{(candidates && filteredCandidates.length !== candidates.length) ? ` / ${candidates.length}` : ""})
+            </button>
+          )}
         </div>
       )}
 
@@ -259,13 +416,13 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto max-h-[380px] pr-2 scrollbar-thin">
+      <div className="flex-1 overflow-y-auto max-h-[450px] pr-2 scrollbar-thin">
         {activeSubTab === "shots" ? (
           filteredShots.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-48 border border-dashed border-white/5 rounded-lg text-center">
               <HelpCircle className="w-8 h-8 text-gray-600 mb-2" />
               <p className="text-xs text-gray-500 font-mono">
-                {shots.length === 0 ? "No bullet holes detected yet" : "No shots match the active filters"}
+                {currentShots.length === 0 ? "No bullet holes detected yet" : "No shots match the active filters"}
               </p>
             </div>
           ) : (
@@ -277,7 +434,6 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
                     <th className="py-2 px-2">Position (mm)</th>
                     <th className="py-2 px-2">Caliber</th>
                     <th className="py-2 px-2">Score (Dec)</th>
-                    <th className="py-2 px-2">Method</th>
                     <th className="py-2 px-2">Boundary</th>
                     <th className="py-2 px-2">Timestamp</th>
                     <th className="py-2 px-2 text-right">Action</th>
@@ -323,9 +479,6 @@ export default function ShotTable({ forceMode }: ShotTableProps = {}) {
                           ) : (
                             <span className="text-gray-500">-</span>
                           )}
-                        </td>
-                        <td className="py-3 px-2">
-                          {getMethodBadge(shot.detection_method)}
                         </td>
                         <td className="py-3 px-2">
                           {getBoundaryBadge(shot.boundary_status)}

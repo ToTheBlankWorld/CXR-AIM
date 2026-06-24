@@ -21,7 +21,7 @@ export default function ConnectionStatus() {
   return (
     <div className="flex flex-wrap items-center gap-3">
       {/* Platform Status */}
-      {userRole !== "shooter" && (
+      {userRole === "technician" && (
         <div className={`flex items-center gap-2 px-3 py-1.5 border rounded-full text-xs font-mono transition-colors ${getStatusColor(wsStatus)}`}>
           <Activity className="w-3.5 h-3.5" />
           <span>TELEMETRY: {wsStatus.toUpperCase()}</span>
@@ -39,7 +39,7 @@ export default function ConnectionStatus() {
       </div>
 
       {/* Session Mode */}
-      {userRole !== "shooter" && (
+      {userRole === "technician" && (
         <div className={`flex items-center gap-2 px-3 py-1.5 border rounded-full text-xs font-mono ${
           activeSession 
             ? "text-neon bg-emerald-500/5 border-emerald-500/10" 

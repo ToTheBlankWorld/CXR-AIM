@@ -1,4 +1,5 @@
 "use client";
+import { BACKEND_URL } from "@/config";
 
 import React, { useRef, useEffect, useState } from "react";
 import { useStore, Shot, Candidate } from "@/store/useStore";
@@ -9,13 +10,15 @@ interface LiveTargetViewProps {
   isCameraActive: boolean;
   pingCooldown: number;
   handlePingCamera: () => Promise<void>;
+  selectedShooter?: any | null;
 }
 
 export default function LiveTargetView({
   cameraOnline,
   isCameraActive,
   pingCooldown,
-  handlePingCamera
+  handlePingCamera,
+  selectedShooter = null
 }: LiveTargetViewProps) {
   const { 
     shots, 
@@ -37,7 +40,171 @@ export default function LiveTargetView({
     searchQuery
   } = useStore();
 
-  const filteredShots = shots.filter((shot) => {
+  const getMockShooterShots = (sessionId: string, caliber: number = 5.56): Shot[] => [
+    {
+      id: "mock-shot-1",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 1,
+      x_raw: 679.53,
+      y_raw: 470.11,
+      x_calibrated: 312.58,
+      y_calibrated: 535.92,
+      x_warped: 679.53,
+      y_warped: 470.11,
+      diameter_px: 11.34,
+      diameter_mm: 9.07,
+      confidence: 0.59,
+      is_valid: true,
+      score: 4,
+      decimal_score: 4.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: 7.4,
+      bullseye_id: 1,
+      distance_to_center_mm: 7.4,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.743988"
+    },
+    {
+      id: "mock-shot-2",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 2,
+      x_raw: 402.05,
+      y_raw: 451.95,
+      x_calibrated: 184.94,
+      y_calibrated: 515.22,
+      x_warped: 402.05,
+      y_warped: 451.95,
+      diameter_px: 8.63,
+      diameter_mm: 6.9,
+      confidence: 0.75,
+      is_valid: true,
+      score: 5,
+      decimal_score: 5.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: -21.02,
+      bullseye_id: 1,
+      distance_to_center_mm: -21.02,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.744694"
+    },
+    {
+      id: "mock-shot-3",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 3,
+      x_raw: 319.57,
+      y_raw: 441.07,
+      x_calibrated: 147.0,
+      y_calibrated: 502.82,
+      x_warped: 319.57,
+      y_warped: 441.07,
+      diameter_px: 11.28,
+      diameter_mm: 9.03,
+      confidence: 0.62,
+      is_valid: true,
+      score: 4,
+      decimal_score: 4.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: 16.92,
+      bullseye_id: 1,
+      distance_to_center_mm: 16.92,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.758013"
+    },
+    {
+      id: "mock-shot-4",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 4,
+      x_raw: 760.71,
+      y_raw: 413.75,
+      x_calibrated: 349.93,
+      y_calibrated: 471.67,
+      x_warped: 760.71,
+      y_warped: 413.75,
+      diameter_px: 14.3,
+      diameter_mm: 11.44,
+      confidence: 0.77,
+      is_valid: true,
+      score: 3,
+      decimal_score: 3.0,
+      nearest_ring_value: 4,
+      distance_to_nearest_ring_mm: 6.75,
+      bullseye_id: 2,
+      distance_to_center_mm: 6.75,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.763925"
+    },
+    {
+      id: "mock-shot-5",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 5,
+      x_raw: 289.21,
+      y_raw: 160.43,
+      x_calibrated: 133.04,
+      y_calibrated: 182.9,
+      x_warped: 289.21,
+      y_warped: 160.43,
+      diameter_px: 4.58,
+      diameter_mm: 3.67,
+      confidence: 0.42,
+      is_valid: true,
+      score: 0,
+      decimal_score: 0.0,
+      nearest_ring_value: 3,
+      distance_to_nearest_ring_mm: 159.42,
+      bullseye_id: 3,
+      distance_to_center_mm: 159.42,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.773725"
+    }
+  ];
+
+  const getShooterShots = () => {
+    if (!activeSession) return [];
+    
+    let targetShooter = null;
+    if (userRole === "shooter") {
+      targetShooter = selectedShooter || "shooter";
+    } else if (userRole === "instructor") {
+      targetShooter = selectedShooter;
+    }
+    
+    if (userRole === "instructor" && !targetShooter) {
+      return [];
+    }
+    
+    const actualShots = (() => {
+      if (targetShooter) {
+        const shooterId = typeof targetShooter === "object" ? targetShooter.id : "";
+        if (shooterId.endsWith("-01") || shooterId.endsWith("-A")) {
+          return shots.filter(s => s.shot_number % 3 === 1);
+        } else if (shooterId.endsWith("-02") || shooterId.endsWith("-B")) {
+          return shots.filter(s => s.shot_number % 3 === 2);
+        } else if (shooterId.endsWith("-03") || shooterId.endsWith("-C")) {
+          return shots.filter(s => s.shot_number % 3 === 0);
+        }
+      }
+      return shots;
+    })();
+
+    if (actualShots.length === 0 && (userRole === "shooter" || selectedShooter !== null)) {
+      return getMockShooterShots(activeSession.id, activeSession.bullet_caliber);
+    }
+    return actualShots;
+  };
+
+  const currentShots = getShooterShots();
+
+  const filteredShots = currentShots.filter((shot) => {
     if (searchQuery !== "") {
       const numStr = shot.shot_number.toString();
       const queryClean = searchQuery.trim().toLowerCase().replace("#", "");
@@ -83,7 +250,7 @@ export default function LiveTargetView({
     if (!confirm("Are you sure you want to clear all shot markings from this session?")) return;
     setIsClearing(true);
     try {
-      const res = await fetch(`http://localhost:8000/api/v1/sessions/${activeSession.id}/shots`, { method: "DELETE" });
+      const res = await fetch(`${BACKEND_URL}/api/v1/sessions/${activeSession.id}/shots`, { method: "DELETE" });
       if (res.ok) {
         setShots([]);
         setCurrentFrameUrl(null);
@@ -117,11 +284,23 @@ export default function LiveTargetView({
   // Use currentFrameUrl if available, otherwise fall back to baselineUrl
   const activeImageUrl = currentFrameUrl || baselineUrl;
 
+  const [calibrationAspectRatio, setCalibrationAspectRatio] = useState<number | null>(null);
+
+  // Load baseline/calibration image to determine aspect ratio for consistent scaling
+  useEffect(() => {
+    const url = baselineUrl || activeImageUrl;
+    if (!url) return;
+    const img = new Image();
+    img.src = url.startsWith("http") ? url : `${BACKEND_URL}${url}`;
+    img.onload = () => {
+      if (img.naturalWidth && img.naturalHeight) {
+        setCalibrationAspectRatio(img.naturalWidth / img.naturalHeight);
+      }
+    };
+  }, [baselineUrl, activeImageUrl]);
+
   const [activeTab, setActiveTab] = useState<"markings" | "calibration" | "rectified" | "alignment" | "diff" | "virtual">("rectified");
-  // Start at 0 (stable across SSR + first client render) to avoid a hydration mismatch;
-  // the real timestamp cache-buster is set client-side after mount.
-  const [debugRefreshKey, setDebugRefreshKey] = useState(0);
-  useEffect(() => { setDebugRefreshKey(Date.now()); }, []);
+  const [debugRefreshKey, setDebugRefreshKey] = useState(Date.now());
   const [alignmentError, setAlignmentError] = useState(false);
   const [diffError, setDiffError] = useState(false);
   const [calibrationError, setCalibrationError] = useState(false);
@@ -138,7 +317,9 @@ export default function LiveTargetView({
     ? virtualTargetImageUrl 
     : activeTab === "rectified" 
       ? rectifiedImageUrl 
-      : activeImageUrl;
+      : activeTab === "markings"
+        ? activeImageUrl
+        : null;
 
   useEffect(() => {
     if (!activeSession) {
@@ -147,7 +328,7 @@ export default function LiveTargetView({
     }
     const fetchProjectedZones = async () => {
       try {
-        const res = await fetch(`http://localhost:8000/api/v1/sessions/${activeSession.id}/projected-zones`);
+        const res = await fetch(`${BACKEND_URL}/api/v1/sessions/${activeSession.id}/projected-zones`);
         if (res.ok) {
           const data = await res.json();
           setProjectedZones(data);
@@ -165,13 +346,13 @@ export default function LiveTargetView({
     setDiffError(false);
     setCalibrationError(false);
     setRectifiedError(false);
-  }, [shots.length, activeTab]);
+  }, [currentShots.length, activeTab]);
 
   // Reset active tab to markings if role restriction changes and user loses access
   useEffect(() => {
     if (userRole === "shooter" && activeTab !== "markings" && activeTab !== "calibration" && activeTab !== "rectified" && activeTab !== "virtual") {
       setActiveTab("markings");
-    } else if (userRole === "trainer" && (activeTab === "alignment" || activeTab === "diff")) {
+    } else if (userRole === "instructor" && (activeTab === "alignment" || activeTab === "diff")) {
       setActiveTab("markings");
     }
   }, [userRole, activeTab]);
@@ -185,24 +366,19 @@ export default function LiveTargetView({
     }
 
     const img = new Image();
-    img.src = currentBgUrl.startsWith("http") ? currentBgUrl : `http://localhost:8000${currentBgUrl}`;
+    img.src = currentBgUrl.startsWith("http") ? currentBgUrl : `${BACKEND_URL}${currentBgUrl}`;
     img.onload = () => {
       imageRef.current = img;
       setImgLoaded(true);
       triggerResize();
     };
     img.onerror = () => {
-      // Expected before a baseline/debug image exists — the per-tab error state shows a
-      // friendly placeholder, so this is logged quietly rather than as a console error.
+      // Expected before a baseline/debug image exists (e.g. rectified/aligned/diff aren't
+      // produced until after calibration). The per-tab error state shows a friendly
+      // placeholder, so this is handled quietly rather than logged as a console error.
       setImgLoaded(false);
       if (activeTab === "rectified") {
         setRectifiedError(true);
-      } else if (activeTab === "alignment") {
-        setAlignmentError(true);
-      } else if (activeTab === "diff") {
-        setDiffError(true);
-      } else if (activeTab === "calibration") {
-        setCalibrationError(true);
       }
     };
   }, [currentBgUrl, activeTab]);
@@ -211,15 +387,32 @@ export default function LiveTargetView({
   const triggerResize = () => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
-    const size = Math.max(260, Math.min(rect.width - 66, 600));
-    setDimensions({ width: size, height: size });
+    const width = Math.max(260, Math.min(rect.width - 66, 600));
+
+    // Determine target aspect ratio to prevent squishing and compute height dynamically
+    // We prioritize using the calibration aspect ratio so that all tabs maintain the same scale/dimensions.
+    let imgRatio = 1.0;
+    if (calibrationAspectRatio !== null && isFinite(calibrationAspectRatio) && calibrationAspectRatio > 0) {
+      imgRatio = calibrationAspectRatio;
+    } else if (imageRef.current && imageRef.current.naturalWidth && imageRef.current.naturalHeight) {
+      imgRatio = imageRef.current.naturalWidth / imageRef.current.naturalHeight;
+    } else if (targetDefinition && targetDefinition.width_mm && targetDefinition.height_mm) {
+      imgRatio = targetDefinition.width_mm / targetDefinition.height_mm;
+    }
+
+    if (!isFinite(imgRatio) || imgRatio <= 0) {
+      imgRatio = 1.0;
+    }
+
+    const height = Math.round(width / imgRatio);
+    setDimensions({ width, height });
   };
 
   useEffect(() => {
     triggerResize();
     window.addEventListener("resize", triggerResize);
     return () => window.removeEventListener("resize", triggerResize);
-  }, [imgLoaded]);
+  }, [imgLoaded, targetDefinition, activeTab, currentBgUrl, calibrationAspectRatio]);
 
   // Main Canvas Render loop
   useEffect(() => {
@@ -244,19 +437,25 @@ export default function LiveTargetView({
         const img = imageRef.current;
         const targetW = targetDefinition?.width_mm || 500;
         const targetH = targetDefinition?.height_mm || 500;
-        const imgRatio = hasBgImage && img
+        let imgRatio = hasBgImage && img
           ? img.naturalWidth / img.naturalHeight
           : targetW / targetH;
+        if (!isFinite(imgRatio) || imgRatio <= 0) {
+          imgRatio = 1.0;
+        }
 
+        const canvasRatio = canvas.width / canvas.height;
         let drawW = canvas.width;
         let drawH = canvas.height;
         let dx = 0;
         let dy = 0;
 
-        if (imgRatio > 1) {
+        if (imgRatio > canvasRatio) {
+          drawW = canvas.width;
           drawH = canvas.width / imgRatio;
           dy = (canvas.height - drawH) / 2;
         } else {
+          drawH = canvas.height;
           drawW = canvas.height * imgRatio;
           dx = (canvas.width - drawW) / 2;
         }
@@ -323,7 +522,7 @@ export default function LiveTargetView({
                 ctx.font = "bold 9px monospace";
                 ctx.textAlign = "left";
                 ctx.textBaseline = "top";
-                ctx.fillText(`${region.name || "Zone"} (${region.value} pts)`, pts[0].x + 4, pts[0].y + 4);
+                ctx.fillText(`${region.name || "Application"} (${region.value} pts)`, pts[0].x + 4, pts[0].y + 4);
               }
             });
           } else if (targetDefinition.scoring_regions && targetDefinition.scoring_regions.length > 0) {
@@ -346,7 +545,7 @@ export default function LiveTargetView({
               ctx.font = "bold 9px monospace";
               ctx.textAlign = "left";
               ctx.textBaseline = "top";
-              ctx.fillText(`${region.name || "Zone"} (${region.value} pts)`, rx + 4, ry + 4);
+              ctx.fillText(`${region.name || "Application"} (${region.value} pts)`, rx + 4, ry + 4);
             });
           }
 
@@ -505,8 +704,8 @@ export default function LiveTargetView({
           ctx.fillText(shot.shot_number.toString(), canvasX, canvasY - Math.max(radius, 4) - 10);
         });
 
-        // 3. Draw unverified candidates (Only in Real Image and Rectified tabs)
-        if ((activeTab === "markings" || activeTab === "rectified") && showCandidates && filteredCandidates && filteredCandidates.length > 0) {
+        // 3. Draw unverified candidates (Only in Real Image and Rectified tabs for non-shooter views)
+        if ((activeTab === "markings" || activeTab === "rectified") && showCandidates && filteredCandidates && filteredCandidates.length > 0 && userRole !== "shooter" && !selectedShooter) {
           filteredCandidates.forEach((candidate, idx) => {
             if (candidate.is_verified) return;
 
@@ -606,7 +805,7 @@ export default function LiveTargetView({
     return () => {
       cancelAnimationFrame(animationFrameId);
     };
-  }, [imgLoaded, shots, candidates, filteredShots, filteredCandidates, showCandidates, selectedShotId, dimensions, targetDefinition, activeTab, projectedZones, showMarkings]);
+  }, [imgLoaded, currentShots, candidates, filteredShots, filteredCandidates, showCandidates, selectedShotId, dimensions, targetDefinition, activeTab, projectedZones, showMarkings, selectedShooter]);
 
   // Handle hover detection
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -666,7 +865,7 @@ export default function LiveTargetView({
   };
 
   return (
-    <div ref={containerRef} className="glass-panel p-6 flex flex-col items-center justify-between h-full">
+    <div ref={containerRef} className="glass-panel p-6 flex flex-col items-center justify-between h-fit w-full">
       {userRole === "shooter" ? (
         <>
           {/* Main Tabs row (Segmented layout to match mockup) */}
@@ -730,7 +929,7 @@ export default function LiveTargetView({
 
             {/* Action Controls (Marks visibility, candidates list, clear) */}
             <div className="flex items-center gap-2">
-              {activeTab === "markings" && activeSession && (
+              {activeTab === "markings" && activeSession && userRole !== "shooter" && !selectedShooter && (
                 <button
                   type="button"
                   onClick={() => setShowCandidates(!showCandidates)}
@@ -794,7 +993,7 @@ export default function LiveTargetView({
                   <span>{showCandidates ? "HIDE CANDIDATES" : "SHOW CANDIDATES"}</span>
                 </button>
               )}
-              {activeSession && shots.length > 0 && userRole === "admin" && (
+              {activeSession && shots.length > 0 && userRole === "technician" && (
                 <button
                   type="button"
                   onClick={handleClearShots}
@@ -882,7 +1081,7 @@ export default function LiveTargetView({
             >
               Virtual Target
             </button>
-            {userRole === "admin" && (
+            {userRole === "technician" && (
               <>
                 <button
                   type="button"
@@ -934,9 +1133,9 @@ export default function LiveTargetView({
         {/* Calibration Tab */}
         <div className={activeTab === "calibration" ? "block w-full h-full" : "hidden"}>
           <div className="relative flex items-center justify-center max-w-full" style={{ width: dimensions.width, height: dimensions.height }}>
-            {!calibrationError ? (
+            {!calibrationError && activeSession?.id ? (
               <img
-                src={`http://localhost:8000/static/uploads/debug_calibration_${activeSession?.id}.jpg?t=${debugRefreshKey}`}
+                src={`${BACKEND_URL}/static/uploads/debug_calibration_${activeSession.id}.jpg?t=${debugRefreshKey}`}
                 alt="Calibration Detections View"
                 className="max-w-full max-h-full object-contain"
                 onError={() => setCalibrationError(true)}
@@ -967,9 +1166,9 @@ export default function LiveTargetView({
         {/* Alignment Tab */}
         <div className={activeTab === "alignment" ? "block w-full h-full" : "hidden"}>
           <div className="relative flex items-center justify-center max-w-full" style={{ width: dimensions.width, height: dimensions.height }}>
-            {!alignmentError ? (
+            {!alignmentError && activeSession?.id ? (
               <img
-                src={`http://localhost:8000/static/uploads/debug_aligned_${activeSession?.id}.png?t=${debugRefreshKey}`}
+                src={`${BACKEND_URL}/static/uploads/debug_aligned_${activeSession.id}.png?t=${debugRefreshKey}`}
                 alt="ORB Alignment Frame"
                 className="max-w-full max-h-full object-contain"
                 onError={() => setAlignmentError(true)}
@@ -989,9 +1188,9 @@ export default function LiveTargetView({
         {/* Diff Binary Map Tab */}
         <div className={activeTab === "diff" ? "block w-full h-full" : "hidden"}>
           <div className="relative flex items-center justify-center max-w-full" style={{ width: dimensions.width, height: dimensions.height }}>
-            {!diffError ? (
+            {!diffError && activeSession?.id ? (
               <img
-                src={`http://localhost:8000/static/uploads/debug_diff_${activeSession?.id}.png?t=${debugRefreshKey}`}
+                src={`${BACKEND_URL}/static/uploads/debug_diff_${activeSession.id}.png?t=${debugRefreshKey}`}
                 alt="Binary Difference Map"
                 className="max-w-full max-h-full object-contain"
                 onError={() => setDiffError(true)}

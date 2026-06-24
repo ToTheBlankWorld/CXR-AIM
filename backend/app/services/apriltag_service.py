@@ -6,17 +6,65 @@ Detects 4+ AprilTags, recovers paper corners, warps to canonical A4 (2100x2970).
 import os
 import sys
 import time
+import logging
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
-from pupil_apriltags import Detector
+
+logger = logging.getLogger("app.apriltag")
+
+# The native AprilTag library (apriltag.dll) is unsigned. On Windows with Smart App Control
+# enforced it can be blocked at load time, so guard the import itself.
+try:
+    from pupil_apriltags import Detector
+    _APRILTAG_IMPORT_OK = True
+except Exception as e:  # pragma: no cover - environment dependent
+    Detector = None  # type: ignore
+    _APRILTAG_IMPORT_OK = False
+    logger.warning(f"pupil_apriltags import failed ({e}); AprilTag detection disabled, using fallback calibration.")
 
 A4_W, A4_H = 2100, 2970
 TAG_MIN_COUNT = 3
 
-_DET = None
+# Per-family detector cache. pupil_apriltags.Detector is family-locked, so we keep one
+# instance per family instead of a single global, enabling multi-family fallback.
+_DET_CACHE: dict = {}
+
+# None = not yet probed; True/False after the first detector construction attempt. When the OS
+# blocks the unsigned apriltag.dll, the first attempt fails and we flip this to False so we never
+# retry (which would re-trigger the Windows "Bad Image" dialog on every calibration).
+_APRILTAG_AVAILABLE: Optional[bool] = None if _APRILTAG_IMPORT_OK else False
+
+# Candidate AprilTag families, tried in order (ported from PILSS tag detection). The primary
+# family is attempted first; the others are only scanned when too few tags are found.
+APRILTAG_FALLBACK_FAMILIES = ["tag36h11", "tag25h9", "tag16h5"]
+
+
+def apriltag_available() -> bool:
+    """Whether AprilTag detection is usable in this environment (native lib loadable)."""
+    return _APRILTAG_AVAILABLE is not False
+
+
+def _get_detector(family: str):
+    """Return a cached Detector for `family`, or None if the native AprilTag library can't be
+    loaded (e.g. Windows Smart App Control blocking the unsigned apriltag.dll). The failure is
+    cached so we fall back cleanly instead of re-triggering the OS block on every call."""
+    global _APRILTAG_AVAILABLE
+    if _APRILTAG_AVAILABLE is False or Detector is None:
+        return None
+    det = _DET_CACHE.get(family)
+    if det is None:
+        try:
+            det = Detector(families=family)
+            _DET_CACHE[family] = det
+            _APRILTAG_AVAILABLE = True
+        except Exception as e:
+            _APRILTAG_AVAILABLE = False
+            logger.warning(f"AprilTag native library unavailable ({e}); using contour/center-crop fallback.")
+            return None
+    return det
 
 TAG_MARGIN_MM = 20.0
 MM_PER_PX = 10.0
@@ -53,10 +101,10 @@ def _detect_at_scale(gray: np.ndarray, family: str, scale: float,
     eq = clahe.apply(gray)
     blur = cv2.GaussianBlur(eq, (0, 0), 1.0)
     processed = cv2.addWeighted(eq, 1.5, blur, -0.5, 0)
-    global _DET
-    if _DET is None:
-        _DET = Detector(families=family)
-    raw = _DET.detect(processed, estimate_tag_pose=False, camera_params=None, tag_size=None)
+    det = _get_detector(family)
+    if det is None:
+        return []
+    raw = det.detect(processed, estimate_tag_pose=False, camera_params=None, tag_size=None)
 
     validated = []
     h_h, w_w = processed.shape[:2]
@@ -85,8 +133,7 @@ def _detect_at_scale(gray: np.ndarray, family: str, scale: float,
     return validated
 
 
-def detect_tags(gray: np.ndarray, family: str = "tag36h11",
-                tag_size_mm: float = 15.0) -> list:
+def _detect_tags_single_family(gray: np.ndarray, family: str) -> list:
     scales = [1.0] if DETECT_AT_NATIVE_RESOLUTION else [1.0, 1.5, 2.0, 0.75]
     best_tags = []
     for s in scales:
@@ -94,7 +141,31 @@ def detect_tags(gray: np.ndarray, family: str = "tag36h11",
         if len(tags) > len(best_tags):
             best_tags = tags
             if len(best_tags) >= 4:
-                break # Already found all 4 corners, no need to check other scales
+                break  # Already found all 4 corners, no need to check other scales
+    return best_tags
+
+
+def detect_tags(gray: np.ndarray, family: str = "tag36h11",
+                tag_size_mm: float = 15.0) -> list:
+    # Skip entirely if the native AprilTag library is unavailable (e.g. blocked by Smart App
+    # Control). Calibration then falls back to contour/center-crop without retrying the block.
+    if not apriltag_available():
+        return []
+    # Primary family first (preserves the original tag36h11 behaviour).
+    best_tags = _detect_tags_single_family(gray, family)
+    if len(best_tags) >= 4:
+        return best_tags
+
+    # Multi-family fallback (ported from PILSS): only scan the other candidate families
+    # when the primary family did not yield a full set of corners.
+    for fam in APRILTAG_FALLBACK_FAMILIES:
+        if fam.lower() == family.lower():
+            continue
+        tags = _detect_tags_single_family(gray, fam)
+        if len(tags) > len(best_tags):
+            best_tags = tags
+            if len(best_tags) >= 4:
+                break
     return best_tags
 
 

@@ -121,3 +121,25 @@ class TrainingRun(Base):
     completed_at = Column(DateTime, nullable=True)
 
     model_version = relationship("ModelVersion", back_populates="training_runs")
+
+class UnitShooter(Base):
+    __tablename__ = "unit_shooters"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    unit_number = Column(String(50), nullable=False)
+    shooter_id = Column(String(50), nullable=False)
+    shooter_name = Column(String(255), nullable=False)
+    status = Column(String(50), nullable=False, default="Ready")  # Active, Ready, Pending
+
+
+class LaneAssignment(Base):
+    __tablename__ = "lane_assignments"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    session_id = Column(String(36), ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False)
+    lane = Column(Integer, nullable=False)
+    target_id = Column(String(50), nullable=False)
+    shooter_id = Column(String(50), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    session = relationship("Session")

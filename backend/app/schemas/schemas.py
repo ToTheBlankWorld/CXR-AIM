@@ -148,3 +148,48 @@ class CaptureAfterFireResponse(BaseModel):
     difference_url: Optional[str] = None
     shots_detected: List[ShotResponse]
     new_shots_count: int
+
+
+# --- Unit roster + session-creation wizard (ported from PILSS) ---
+class UnitShooterBase(BaseModel):
+    unit_number: str
+    shooter_id: str
+    shooter_name: str
+    status: Optional[str] = "Ready"
+
+class UnitShooterCreate(UnitShooterBase):
+    pass
+
+class UnitShooterResponse(UnitShooterBase):
+    id: str
+
+    class Config:
+        from_attributes = True
+
+
+class NewSessionCreate(BaseModel):
+    unitNumber: str
+    targetType: str
+    range: Any
+    drillType: str
+    roundsPerShooter: int
+    caliber: str
+    sessionDate: Optional[str] = None
+
+
+class NewSessionResponse(BaseModel):
+    sessionId: str
+    unitNumber: str
+
+
+class LaneAssignmentCreateItem(BaseModel):
+    lane: int
+    targetId: str
+    shooterId: str
+
+
+class LaneAssignmentResponseItem(BaseModel):
+    lane: int
+    targetId: str
+    shooterId: str
+    shooterName: Optional[str] = None

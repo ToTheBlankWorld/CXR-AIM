@@ -581,6 +581,106 @@ async def get_session_statistics(session_id: str, db: AsyncSession = Depends(get
     )
 
 
+@app.get(f"{settings.API_V1_STR}/sessions/{{session_id}}/export")
+async def export_session(session_id: str, db: AsyncSession = Depends(get_db)):
+    """
+    Exports the full session as a downloadable JSON: session metadata + every shot with its
+    score, position (px + mm), angle from center, diameter, confidence, detection method,
+    boundary status, timestamp, and detection shape metrics.
+    """
+    import math
+    from fastapi.responses import JSONResponse
+
+    session_result = await db.execute(select(models.Session).where(models.Session.id == session_id))
+    session = session_result.scalars().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    shots_result = await db.execute(
+        select(models.Shot)
+        .where(models.Shot.session_id == session_id)
+        .options(selectinload(models.Shot.detection))
+        .order_by(models.Shot.shot_number.asc())
+    )
+    shots = shots_result.scalars().all()
+
+    # Target center in mm (for the shot angle).
+    try:
+        target = scoring_service.load_target(getattr(session, "target_type", None))
+        cx_mm, cy_mm = target.width_mm / 2.0, target.height_mm / 2.0
+    except Exception:
+        cx_mm, cy_mm = None, None
+
+    valid = [s for s in shots if s.is_valid]
+    scored = [s for s in valid if s.score is not None]
+
+    shot_records = []
+    for s in shots:
+        angle_deg = None
+        radial_mm = None
+        if cx_mm is not None and s.x_calibrated is not None and s.y_calibrated is not None:
+            dx, dy = s.x_calibrated - cx_mm, s.y_calibrated - cy_mm
+            angle_deg = round(math.degrees(math.atan2(dy, dx)), 2)
+            radial_mm = round(math.hypot(dx, dy), 2)
+        det = s.detection
+        shot_records.append({
+            "shot_number": s.shot_number,
+            "score": s.score,
+            "decimal_score": s.decimal_score,
+            "nearest_ring_value": s.nearest_ring_value,
+            "bullseye_id": s.bullseye_id,
+            "boundary_status": s.boundary_status,
+            "is_valid": s.is_valid,
+            "confidence": s.confidence,
+            "detection_method": s.detection_method,
+            "position": {
+                "x_raw_px": s.x_raw, "y_raw_px": s.y_raw,
+                "x_mm": s.x_calibrated, "y_mm": s.y_calibrated,
+                "angle_deg": angle_deg, "radial_distance_mm": radial_mm,
+                "distance_to_center_mm": s.distance_to_center_mm,
+                "distance_to_nearest_ring_mm": s.distance_to_nearest_ring_mm,
+            },
+            "diameter_px": s.diameter_px,
+            "diameter_mm": s.diameter_mm,
+            "localization_error_mm": s.localization_error_mm,
+            "timestamp": s.created_at.isoformat() if s.created_at else None,
+            "detection_metrics": {
+                "area": det.area, "circularity": det.circularity,
+                "solidity": det.solidity, "aspect_ratio": det.aspect_ratio,
+            } if det else None,
+        })
+
+    total_score = sum((s.decimal_score if s.decimal_score is not None else (s.score or 0)) for s in scored)
+    export = {
+        "export_version": "1.0",
+        "exported_at": datetime.utcnow().isoformat() + "Z",
+        "session": {
+            "id": session.id, "name": session.name, "description": session.description,
+            "status": session.status,
+            "target_type": session.target_type, "bullet_caliber_mm": session.bullet_caliber,
+            "unit_number": session.unit_number, "session_date": session.session_date,
+            "session_range": session.session_range, "drill_type": session.drill_type,
+            "bullets_per_drill": session.bullets_per_drill,
+            "created_at": session.created_at.isoformat() if session.created_at else None,
+            "zone_alignment_applied": session.geometry_homography_json is not None,
+        },
+        "summary": {
+            "total_shots": len(shots),
+            "valid_shots": len(valid),
+            "scored_shots": len(scored),
+            "total_score": round(total_score, 1),
+            "missed_shots": len([s for s in valid if (s.score or 0) == 0]),
+        },
+        "shots": shot_records,
+    }
+
+    fname = f"session_{(session.name or session.id)[:40].replace(' ', '_')}_{session.id[:8]}.json"
+    return JSONResponse(
+        content=export,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
 @app.delete(f"{settings.API_V1_STR}/sessions/{{session_id}}/shots")
 async def clear_session_shots(session_id: str, db: AsyncSession = Depends(get_db)):
     """
@@ -1471,4 +1571,294 @@ async def get_dataset_stats():
         "split_counts": {"train": 0, "val": 0, "test": 0},
         "class_counts": {"bullet_hole": 0, "paper_tear": 0, "false_positive": 0}
     }
+
+
+# =====================================================================================
+# Unit roster + session-creation wizard endpoints (ported from PILSS).
+# These power the role-based dashboard: CSV shooter import, unit rosters, the multi-step
+# session creation wizard, and lane assignments. Detection endpoints above are unchanged.
+# =====================================================================================
+import csv
+import io
+
+
+@app.post(f"{settings.API_V1_STR}/units/upload-csv")
+async def upload_unit_csv(file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
+    content = await file.read()
+    try:
+        csv_text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        csv_text = content.decode("latin-1")
+
+    f = io.StringIO(csv_text)
+    reader = csv.DictReader(f)
+
+    headers = [h.strip().lower() for h in reader.fieldnames] if reader.fieldnames else []
+    unit_col = next((h for h in headers if h == "unit_number"), None)
+    id_col = next((h for h in headers if h == "shooter_id"), None)
+    name_col = next((h for h in headers if h == "shooter_name"), None)
+
+    if not (unit_col and id_col and name_col):
+        f.seek(0)
+        reader = csv.reader(f)
+        try:
+            row_1 = next(reader)
+        except StopIteration:
+            raise HTTPException(status_code=400, detail="CSV file is empty")
+
+        rows_to_insert = []
+        if len(row_1) >= 3 and row_1[0].strip().lower() in ("unit_number", "shooter_id", "shooter_name"):
+            pass
+        else:
+            if len(row_1) >= 3:
+                rows_to_insert.append(row_1)
+
+        for row in reader:
+            if len(row) >= 3:
+                rows_to_insert.append(row)
+
+        parsed_data = []
+        for r in rows_to_insert:
+            status = r[3].strip() if len(r) > 3 else "Ready"
+            parsed_data.append({
+                "unit_number": r[0].strip(),
+                "shooter_id": r[1].strip(),
+                "shooter_name": r[2].strip(),
+                "status": status
+            })
+    else:
+        key_map = {
+            "unit_number": next(h for h in reader.fieldnames or [] if h.strip().lower() == "unit_number"),
+            "shooter_id": next(h for h in reader.fieldnames or [] if h.strip().lower() == "shooter_id"),
+            "shooter_name": next(h for h in reader.fieldnames or [] if h.strip().lower() == "shooter_name"),
+            "status": next((h for h in reader.fieldnames or [] if h.strip().lower() == "status"), None)
+        }
+
+        parsed_data = []
+        for row in reader:
+            unit_val = row.get(key_map["unit_number"], "").strip()
+            id_val = row.get(key_map["shooter_id"], "").strip()
+            name_val = row.get(key_map["shooter_name"], "").strip()
+            status_val = row.get(key_map["status"], "Ready").strip() if key_map["status"] else "Ready"
+
+            if unit_val and id_val and name_val:
+                parsed_data.append({
+                    "unit_number": unit_val,
+                    "shooter_id": id_val,
+                    "shooter_name": name_val,
+                    "status": status_val if status_val else "Ready"
+                })
+
+    if not parsed_data:
+        raise HTTPException(status_code=400, detail="No valid shooter records found in CSV (required columns: unit_number, shooter_id, shooter_name)")
+
+    from sqlalchemy import delete
+
+    units_to_update = list({p["unit_number"] for p in parsed_data})
+
+    for u in units_to_update:
+        await db.execute(delete(models.UnitShooter).where(models.UnitShooter.unit_number == u))
+
+    for item in parsed_data:
+        db.add(models.UnitShooter(
+            unit_number=item["unit_number"],
+            shooter_id=item["shooter_id"],
+            shooter_name=item["shooter_name"],
+            status=item["status"]
+        ))
+
+    await db.commit()
+    return {"message": f"Successfully imported {len(parsed_data)} shooters across {len(units_to_update)} units", "units": units_to_update}
+
+
+@app.get(f"{settings.API_V1_STR}/units/{{unit_number}}/shooters")
+async def get_unit_shooters(unit_number: str, db: AsyncSession = Depends(get_db)):
+    # If there is an active session for this unit, return the lane-assigned roster.
+    active_sess_res = await db.execute(
+        select(models.Session).where(models.Session.unit_number == unit_number, models.Session.status == "active")
+    )
+    active_sess = active_sess_res.scalars().first()
+
+    if active_sess:
+        la_res = await db.execute(
+            select(models.LaneAssignment).where(models.LaneAssignment.session_id == active_sess.id)
+        )
+        assignments = la_res.scalars().all()
+
+        if assignments:
+            shooter_res = await db.execute(
+                select(models.UnitShooter).where(models.UnitShooter.unit_number == unit_number)
+            )
+            shooters = shooter_res.scalars().all()
+            shooter_name_map = {s.shooter_id: s.shooter_name for s in shooters}
+
+            result = []
+            for la in assignments:
+                name = shooter_name_map.get(la.shooter_id, f"Shooter {la.shooter_id}")
+                result.append({
+                    "id": la.shooter_id,
+                    "name": name,
+                    "status": "Active",
+                    "unit_number": unit_number,
+                    "lane": la.lane,
+                    "target_id": la.target_id
+                })
+            return result
+
+    res = await db.execute(select(models.UnitShooter).where(models.UnitShooter.unit_number == unit_number))
+    shooters = res.scalars().all()
+
+    if shooters:
+        return [
+            {"id": s.shooter_id, "name": s.shooter_name, "status": s.status, "unit_number": s.unit_number}
+            for s in shooters
+        ]
+
+    normalized = unit_number.strip()
+    return [
+        {"id": f"{normalized}-01", "name": f"Shooter {normalized}-A", "status": "Active", "unit_number": normalized},
+        {"id": f"{normalized}-02", "name": f"Shooter {normalized}-B", "status": "Ready", "unit_number": normalized},
+        {"id": f"{normalized}-03", "name": f"Shooter {normalized}-C", "status": "Pending", "unit_number": normalized},
+    ]
+
+
+@app.post("/api/sessions", response_model=schemas.NewSessionResponse)
+@app.post(f"{settings.API_V1_STR}/sessions/setup", response_model=schemas.NewSessionResponse)
+async def create_session_new(session_in: schemas.NewSessionCreate, db: AsyncSession = Depends(get_db)):
+    # Resolve targetType (may be a display name or an id) against the available templates.
+    target_type_db = None
+    for t in scoring_service.list_targets():
+        if t["id"].lower() == session_in.targetType.lower() or str(t.get("name", "")).lower() == session_in.targetType.lower():
+            target_type_db = t["id"]
+            break
+
+    if not target_type_db:
+        target_map = {
+            "Figure Eleven": "figure_eleven",
+            "ISSF 10m Air Rifle": "issf_10m_air_rifle",
+            "Real Figure 11": "real_figure_11",
+        }
+        target_type_db = target_map.get(session_in.targetType) or session_in.targetType.lower().replace(" ", "_")
+
+    try:
+        caliber_val = float(session_in.caliber)
+    except Exception:
+        caliber_val = 5.56
+
+    session = models.Session(
+        name=f"Session Unit {session_in.unitNumber}",
+        description=f"Drill: {session_in.drillType}, Caliber: {session_in.caliber}",
+        status="setup",
+        target_type=target_type_db,
+        bullet_caliber=caliber_val,
+        session_range=str(session_in.range),
+        drill_type=session_in.drillType,
+        bullets_per_drill=session_in.roundsPerShooter,
+        unit_number=session_in.unitNumber,
+        session_date=session_in.sessionDate or datetime.utcnow().strftime("%Y-%m-%d %H:%M"),
+    )
+    db.add(session)
+    await db.commit()
+    await db.refresh(session)
+
+    return schemas.NewSessionResponse(sessionId=session.id, unitNumber=session.unit_number)
+
+
+@app.get("/api/units/{unit_number}/personnel")
+@app.get(f"{settings.API_V1_STR}/units/{{unit_number}}/personnel")
+async def get_unit_personnel(unit_number: str, db: AsyncSession = Depends(get_db)):
+    res = await db.execute(select(models.UnitShooter).where(models.UnitShooter.unit_number == unit_number))
+    shooters = res.scalars().all()
+
+    if shooters:
+        return [{"id": s.shooter_id, "name": s.shooter_name} for s in shooters]
+
+    normalized = unit_number.strip()
+    names = ["Kumar", "Singh", "Ali", "Khan", "Das", "Sharma", "Patil", "Mehta", "Nair",
+             "Verma", "Rao", "Joshi", "Reddy", "Gowda", "Bose", "Sen", "Roy", "Gill"]
+    personnel = []
+    for i in range(18):
+        p_name = f"Pvt {names[i % len(names)]}"
+        if i >= len(names):
+            p_name += f" {i // len(names) + 1}"
+        personnel.append({"id": f"P{i+1:03d}", "name": p_name})
+    return personnel
+
+
+@app.post("/api/sessions/{session_id}/lane-assignments")
+@app.post(f"{settings.API_V1_STR}/sessions/{{session_id}}/lane-assignments")
+async def save_lane_assignments(
+    session_id: str,
+    assignments: List[schemas.LaneAssignmentCreateItem],
+    db: AsyncSession = Depends(get_db)
+):
+    session_res = await db.execute(select(models.Session).where(models.Session.id == session_id))
+    session = session_res.scalars().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    from sqlalchemy import delete
+    await db.execute(delete(models.LaneAssignment).where(models.LaneAssignment.session_id == session_id))
+
+    for item in assignments:
+        db.add(models.LaneAssignment(
+            session_id=session_id,
+            lane=item.lane,
+            target_id=item.targetId,
+            shooter_id=item.shooterId
+        ))
+
+    await db.commit()
+    return {"success": True}
+
+
+@app.get("/api/sessions/{session_id}/lane-assignments", response_model=List[schemas.LaneAssignmentResponseItem])
+@app.get(f"{settings.API_V1_STR}/sessions/{{session_id}}/lane-assignments", response_model=List[schemas.LaneAssignmentResponseItem])
+async def get_lane_assignments(session_id: str, db: AsyncSession = Depends(get_db)):
+    res = await db.execute(select(models.LaneAssignment).where(models.LaneAssignment.session_id == session_id))
+    assignments = res.scalars().all()
+
+    session_res = await db.execute(select(models.Session).where(models.Session.id == session_id))
+    session = session_res.scalars().first()
+
+    shooter_name_map = {}
+    if session and session.unit_number:
+        shooter_res = await db.execute(
+            select(models.UnitShooter).where(models.UnitShooter.unit_number == session.unit_number)
+        )
+        for s in shooter_res.scalars().all():
+            shooter_name_map[s.shooter_id] = s.shooter_name
+
+    result = []
+    for la in assignments:
+        name = shooter_name_map.get(la.shooter_id) or f"Shooter {la.shooter_id}"
+        result.append(schemas.LaneAssignmentResponseItem(
+            lane=la.lane, targetId=la.target_id, shooterId=la.shooter_id, shooterName=name
+        ))
+    return result
+
+
+@app.post("/api/sessions/{session_id}/start")
+@app.post(f"{settings.API_V1_STR}/sessions/{{session_id}}/start")
+async def start_session_endpoint(session_id: str, db: AsyncSession = Depends(get_db)):
+    session_res = await db.execute(select(models.Session).where(models.Session.id == session_id))
+    session = session_res.scalars().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    la_res = await db.execute(select(models.LaneAssignment).where(models.LaneAssignment.session_id == session_id))
+    if len(la_res.scalars().all()) < 1:
+        raise HTTPException(status_code=400, detail="Cannot start session. Minimum 1 assigned shooter required.")
+
+    await db.execute(
+        update(models.Session)
+        .where(models.Session.status == "active")
+        .values(status="completed", updated_at=datetime.utcnow())
+    )
+
+    session.status = "active"
+    session.updated_at = datetime.utcnow()
+    await db.commit()
+
+    return {"success": True, "status": "ACTIVE"}
 

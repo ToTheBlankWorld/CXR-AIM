@@ -1,4 +1,5 @@
 "use client";
+import { BACKEND_URL } from "@/config";
 
 import React from "react";
 import { ImageOff } from "lucide-react";
@@ -58,7 +59,7 @@ export default function TargetPreview({ target, className = "" }: TargetPreviewP
   if (target.preview_url) {
     const imageUrl = target.preview_url.startsWith("http") 
       ? target.preview_url 
-      : `http://localhost:8000${target.preview_url}`;
+      : `${BACKEND_URL}${target.preview_url}`;
       
     return (
       <div className={`relative bg-white/2 border border-white/10 rounded-lg overflow-hidden flex items-center justify-center p-2 ${className}`}>

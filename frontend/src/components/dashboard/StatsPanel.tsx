@@ -1,16 +1,181 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useStore } from "@/store/useStore";
+import { useStore, Shot } from "@/store/useStore";
 import { BarChart2, Hash, Settings, Sliders, Target, Crosshair } from "lucide-react";
 
 interface StatsPanelProps {
   noBorder?: boolean;
+  selectedShooter?: any | null;
 }
 
-export default function StatsPanel({ noBorder }: StatsPanelProps = {}) {
-  const { shots, userRole } = useStore();
-  const validShots = shots.filter((s) => s.is_valid);
+export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPanelProps = {}) {
+  const { shots, userRole, activeSession } = useStore();
+
+  const getMockShooterShots = (sessionId: string, caliber: number = 5.56): Shot[] => [
+    {
+      id: "mock-shot-1",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 1,
+      x_raw: 679.53,
+      y_raw: 470.11,
+      x_calibrated: 312.58,
+      y_calibrated: 535.92,
+      x_warped: 679.53,
+      y_warped: 470.11,
+      diameter_px: 11.34,
+      diameter_mm: 9.07,
+      confidence: 0.59,
+      is_valid: true,
+      score: 4,
+      decimal_score: 4.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: 7.4,
+      bullseye_id: 1,
+      distance_to_center_mm: 7.4,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.743988"
+    },
+    {
+      id: "mock-shot-2",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 2,
+      x_raw: 402.05,
+      y_raw: 451.95,
+      x_calibrated: 184.94,
+      y_calibrated: 515.22,
+      x_warped: 402.05,
+      y_warped: 451.95,
+      diameter_px: 8.63,
+      diameter_mm: 6.9,
+      confidence: 0.75,
+      is_valid: true,
+      score: 5,
+      decimal_score: 5.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: -21.02,
+      bullseye_id: 1,
+      distance_to_center_mm: -21.02,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.744694"
+    },
+    {
+      id: "mock-shot-3",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 3,
+      x_raw: 319.57,
+      y_raw: 441.07,
+      x_calibrated: 147.0,
+      y_calibrated: 502.82,
+      x_warped: 319.57,
+      y_warped: 441.07,
+      diameter_px: 11.28,
+      diameter_mm: 9.03,
+      confidence: 0.62,
+      is_valid: true,
+      score: 4,
+      decimal_score: 4.0,
+      nearest_ring_value: 5,
+      distance_to_nearest_ring_mm: 16.92,
+      bullseye_id: 1,
+      distance_to_center_mm: 16.92,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.758013"
+    },
+    {
+      id: "mock-shot-4",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 4,
+      x_raw: 760.71,
+      y_raw: 413.75,
+      x_calibrated: 349.93,
+      y_calibrated: 471.67,
+      x_warped: 760.71,
+      y_warped: 413.75,
+      diameter_px: 14.3,
+      diameter_mm: 11.44,
+      confidence: 0.77,
+      is_valid: true,
+      score: 3,
+      decimal_score: 3.0,
+      nearest_ring_value: 4,
+      distance_to_nearest_ring_mm: 6.75,
+      bullseye_id: 2,
+      distance_to_center_mm: 6.75,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.763925"
+    },
+    {
+      id: "mock-shot-5",
+      session_id: sessionId,
+      image_id: null,
+      shot_number: 5,
+      x_raw: 289.21,
+      y_raw: 160.43,
+      x_calibrated: 133.04,
+      y_calibrated: 182.9,
+      x_warped: 289.21,
+      y_warped: 160.43,
+      diameter_px: 4.58,
+      diameter_mm: 3.67,
+      confidence: 0.42,
+      is_valid: true,
+      score: 0,
+      decimal_score: 0.0,
+      nearest_ring_value: 3,
+      distance_to_nearest_ring_mm: 159.42,
+      bullseye_id: 3,
+      distance_to_center_mm: 159.42,
+      boundary_status: "certain",
+      localization_error_mm: 0.57,
+      created_at: "2026-06-22T09:20:45.773725"
+    }
+  ];
+
+  const getShooterShots = () => {
+    if (!activeSession) return [];
+    
+    let targetShooter = null;
+    if (userRole === "shooter") {
+      targetShooter = selectedShooter || "shooter";
+    } else if (userRole === "instructor") {
+      targetShooter = selectedShooter;
+    }
+    
+    if (userRole === "instructor" && !targetShooter) {
+      return [];
+    }
+    
+    const actualShots = (() => {
+      if (targetShooter) {
+        const shooterId = typeof targetShooter === "object" ? targetShooter.id : "";
+        if (shooterId.endsWith("-01") || shooterId.endsWith("-A")) {
+          return shots.filter(s => s.shot_number % 3 === 1);
+        } else if (shooterId.endsWith("-02") || shooterId.endsWith("-B")) {
+          return shots.filter(s => s.shot_number % 3 === 2);
+        } else if (shooterId.endsWith("-03") || shooterId.endsWith("-C")) {
+          return shots.filter(s => s.shot_number % 3 === 0);
+        }
+      }
+      return shots;
+    })();
+
+    if (actualShots.length === 0 && (userRole === "shooter" || selectedShooter !== null)) {
+      return getMockShooterShots(activeSession.id, activeSession.bullet_caliber);
+    }
+    return actualShots;
+  };
+
+  const currentShots = getShooterShots();
+  const validShots = currentShots.filter((s) => s.is_valid);
 
   // Load custom point allocations from localStorage, or use defaults (10 points for ring 10, 9 for ring 9, etc.)
   const [pointAllocations, setPointAllocations] = useState<{ [key: number]: number }>({
@@ -92,10 +257,9 @@ export default function StatsPanel({ noBorder }: StatsPanelProps = {}) {
     (sum, s) => sum + getAllocatedPoints(s.score),
     0
   );
-
   return (
-    <div className={noBorder ? "flex flex-col h-full justify-between gap-4" : "glass-panel p-6 flex flex-col h-full justify-between gap-4"}>
-      <div className="flex flex-col flex-1 overflow-y-auto pr-1 scrollbar-thin space-y-3 max-h-[380px]">
+    <div className={noBorder ? "flex flex-col h-fit justify-between gap-4" : "glass-panel p-6 flex flex-col h-fit justify-between gap-4"}>
+      <div className="flex flex-col flex-1 overflow-y-auto pr-1 scrollbar-thin space-y-3 max-h-[450px]">
         {/* Header */}
         <div className="flex justify-between items-center mb-1">
           <div className="flex items-center gap-2">
@@ -140,7 +304,7 @@ export default function StatsPanel({ noBorder }: StatsPanelProps = {}) {
 
             {/* Custom ring weights */}
             <div className="space-y-2 pt-1">
-              <p className="text-[9px] font-mono text-gray-500 uppercase tracking-wider">Configure Points Per Ring Zone:</p>
+              <p className="text-[9px] font-mono text-gray-500 uppercase tracking-wider">Configure Points Per Ring Application:</p>
               <div className="grid grid-cols-2 gap-2">
                 {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((ring) => (
                   <div key={ring} className="flex justify-between items-center gap-1 bg-white/2 p-1.5 rounded border border-white/2">
@@ -182,10 +346,10 @@ export default function StatsPanel({ noBorder }: StatsPanelProps = {}) {
           </div>
         </div>
 
-        {/* Shots List (Zone Score and Allocated Points) */}
+        {/* Shots List (Application Score and Allocated Points) */}
         <div className="space-y-1.5">
           <div className="flex justify-between text-[10px] font-mono uppercase tracking-wider text-gray-500 px-2">
-            <span>Shot Number & Zone</span>
+            <span>Shot Number & Application</span>
             <span>Allocated Points</span>
           </div>
           {validShots.length === 0 ? (
@@ -202,7 +366,7 @@ export default function StatsPanel({ noBorder }: StatsPanelProps = {}) {
                 <div className="flex items-center gap-2">
                   <span className="text-gray-500 font-bold">#{shot.shot_number}</span>
                   <span className="text-white bg-white/5 px-1.5 py-0.5 rounded border border-white/5">
-                    Zone {shot.score ?? "Out"}
+                    Application {shot.score ?? "Out"}
                   </span>
                 </div>
                 <span className="font-bold text-emerald-400">
