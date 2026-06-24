@@ -145,27 +145,107 @@ def _detect_tags_single_family(gray: np.ndarray, family: str) -> list:
     return best_tags
 
 
+# ---------------------------------------------------------------------------
+# OpenCV ArUco/AprilTag detector (primary).
+# Uses the already-loaded OpenCV binaries, so it works even when the unsigned
+# pupil_apriltags native DLL is blocked by Windows Smart App Control. It also
+# detects both AprilTag and ArUco marker families.
+# ---------------------------------------------------------------------------
+_OPENCV_AVAILABLE = hasattr(cv2, "aruco") and hasattr(cv2.aruco, "ArucoDetector")
+
+# Marker dictionaries tried in priority order. The system's targets use AprilTag 36h11,
+# but we also try the smaller AprilTag families and common ArUco dicts for robustness.
+_OPENCV_TAG_DICTS = [d for d in [
+    getattr(cv2.aruco, "DICT_APRILTAG_36h11", None),
+    getattr(cv2.aruco, "DICT_APRILTAG_25h9", None),
+    getattr(cv2.aruco, "DICT_APRILTAG_16h5", None),
+    getattr(cv2.aruco, "DICT_5X5_50", None),
+    getattr(cv2.aruco, "DICT_4X4_50", None),
+    getattr(cv2.aruco, "DICT_6X6_50", None),
+] if d is not None] if _OPENCV_AVAILABLE else []
+
+_OPENCV_DETECTORS: dict = {}
+
+
+def _get_opencv_detector(dict_id: int):
+    d = _OPENCV_DETECTORS.get(dict_id)
+    if d is None:
+        aruco_dict = cv2.aruco.getPredefinedDictionary(dict_id)
+        params = cv2.aruco.DetectorParameters()
+        # Sub-pixel corner refinement -> sharper homography -> cleaner rectification.
+        params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        # Widen the adaptive-threshold window range so tags are found across lighting/scale.
+        params.adaptiveThreshWinSizeMin = 3
+        params.adaptiveThreshWinSizeMax = 33
+        params.adaptiveThreshWinSizeStep = 6
+        d = cv2.aruco.ArucoDetector(aruco_dict, params)
+        _OPENCV_DETECTORS[dict_id] = d
+    return d
+
+
+def _aruco_to_tags(corners, ids) -> list:
+    tags = []
+    if ids is None:
+        return tags
+    for i, c in enumerate(corners):
+        pts = c.reshape(4, 2).astype(np.float32)
+        center = pts.mean(axis=0).astype(np.float32)
+        tags.append({
+            "id": int(ids[i][0]),
+            "corners": pts,
+            "center": center,
+            "hamming": 0,
+            "decision_margin": 1.0,
+        })
+    return tags
+
+
+def _detect_tags_opencv(gray: np.ndarray) -> list:
+    if not _OPENCV_AVAILABLE:
+        return []
+    # Try both the raw grayscale and a contrast-enhanced version — CLAHE helps on dim /
+    # cardboard-mounted targets but can occasionally hurt, so we keep whichever finds more.
+    clahe = cv2.createCLAHE(clipLimit=CLAHE_CLIP_LIMIT, tileGridSize=(8, 8))
+    variants = [gray, clahe.apply(gray)]
+    best: list = []
+    for dict_id in _OPENCV_TAG_DICTS:
+        detector = _get_opencv_detector(dict_id)
+        for img in variants:
+            try:
+                corners, ids, _ = detector.detectMarkers(img)
+            except Exception as e:
+                logger.debug(f"OpenCV ArUco detect failed for dict {dict_id}: {e}")
+                continue
+            tags = _aruco_to_tags(corners, ids)
+            if len(tags) > len(best):
+                best = tags
+            if len(best) >= 4:
+                return best  # Found all four corners; done.
+    return best
+
+
 def detect_tags(gray: np.ndarray, family: str = "tag36h11",
                 tag_size_mm: float = 15.0) -> list:
-    # Skip entirely if the native AprilTag library is unavailable (e.g. blocked by Smart App
-    # Control). Calibration then falls back to contour/center-crop without retrying the block.
-    if not apriltag_available():
-        return []
-    # Primary family first (preserves the original tag36h11 behaviour).
-    best_tags = _detect_tags_single_family(gray, family)
+    # Primary: OpenCV ArUco/AprilTag detector (Smart-App-Control-safe, no popup).
+    best_tags = _detect_tags_opencv(gray)
     if len(best_tags) >= 4:
         return best_tags
 
-    # Multi-family fallback (ported from PILSS): only scan the other candidate families
-    # when the primary family did not yield a full set of corners.
-    for fam in APRILTAG_FALLBACK_FAMILIES:
-        if fam.lower() == family.lower():
-            continue
-        tags = _detect_tags_single_family(gray, fam)
-        if len(tags) > len(best_tags):
-            best_tags = tags
-            if len(best_tags) >= 4:
-                break
+    # Secondary: pupil_apriltags, only if its native library is actually loadable here.
+    if apriltag_available():
+        pupil = _detect_tags_single_family(gray, family)
+        if len(pupil) < 4:
+            for fam in APRILTAG_FALLBACK_FAMILIES:
+                if fam.lower() == family.lower():
+                    continue
+                t = _detect_tags_single_family(gray, fam)
+                if len(t) > len(pupil):
+                    pupil = t
+                    if len(pupil) >= 4:
+                        break
+        if len(pupil) > len(best_tags):
+            best_tags = pupil
+
     return best_tags
 
 
