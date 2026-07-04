@@ -32,7 +32,8 @@ export interface Shot {
   distance_to_center_mm?: number | null;
   boundary_status?: string | null;
   localization_error_mm?: number | null;
-  detection_method?: string | null;
+  lane?: number | null;
+  shooter_id?: string | null;
   created_at: string;
   detection?: Detection | null;
 }
@@ -81,7 +82,6 @@ interface PlatformState {
   candidates: Candidate[];
   statistics: Statistics;
   selectedShotId: string | null;
-  hiddenShotIds: string[];
   baselineUrl: string | null;
   currentFrameUrl: string | null;
   targetDefinition: any | null;
@@ -99,8 +99,6 @@ interface PlatformState {
   addShot: (shot: Shot) => void;
   setStatistics: (stats: Statistics) => void;
   setSelectedShotId: (id: string | null) => void;
-  toggleShotVisibility: (id: string) => void;
-  setAllShotsVisible: (visible: boolean) => void;
   setBaselineUrl: (url: string | null) => void;
   setCurrentFrameUrl: (url: string | null) => void;
   setTargetDefinition: (targetDef: any | null) => void;
@@ -132,7 +130,6 @@ export const useStore = create<PlatformState>((set) => ({
   candidates: [],
   statistics: initialStatistics,
   selectedShotId: null,
-  hiddenShotIds: [],
   baselineUrl: null,
   currentFrameUrl: null,
   targetDefinition: null,
@@ -175,14 +172,6 @@ export const useStore = create<PlatformState>((set) => ({
   }),
   setStatistics: (statistics) => set({ statistics }),
   setSelectedShotId: (selectedShotId) => set({ selectedShotId }),
-  toggleShotVisibility: (id) => set((state) => ({
-    hiddenShotIds: state.hiddenShotIds.includes(id)
-      ? state.hiddenShotIds.filter((x) => x !== id)
-      : [...state.hiddenShotIds, id],
-  })),
-  setAllShotsVisible: (visible) => set((state) => ({
-    hiddenShotIds: visible ? [] : state.shots.map((s) => s.id),
-  })),
   setBaselineUrl: (baselineUrl) => set({ baselineUrl }),
   setCurrentFrameUrl: (currentFrameUrl) => set({ currentFrameUrl }),
   setTargetDefinition: (targetDefinition) => set({ targetDefinition }),
@@ -228,7 +217,6 @@ export const useStore = create<PlatformState>((set) => ({
     candidates: [],
     statistics: initialStatistics,
     selectedShotId: null,
-    hiddenShotIds: [],
     baselineUrl: null,
     currentFrameUrl: null,
     targetDefinition: null,

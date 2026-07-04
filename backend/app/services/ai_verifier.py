@@ -31,6 +31,13 @@ class AIVerifier:
             logger.info(f"YOLOv8 using hardware device: {self.device}")
             self.load_model(model_path)
 
+    def reset_cache(self):
+        """Clears the full-image detection cache. MUST be called at the start of each detection
+        run: the cache key is id(img), and Python reuses freed memory addresses, so a new frame
+        can collide with the previous frame's id and silently reuse stale YOLO boxes."""
+        self.last_img_id = None
+        self.last_detections = []
+
     def load_model(self, model_path: Optional[str] = None) -> bool:
         if not YOLO_AVAILABLE:
             return False
@@ -85,8 +92,9 @@ class AIVerifier:
                 # Check cache
                 current_img_id = id(img)
                 if self.last_img_id != current_img_id:
-                    # Run YOLO on the full image
-                    results = self.model(img, verbose=False, device=self.device)[0]
+                    # Run YOLO on the full image. Use a low conf so a weak/under-trained single-class
+                    # model still proposes hole boxes (the default 0.25 made it return nothing here).
+                    results = self.model(img, verbose=False, device=self.device, conf=0.10)[0]
                     detections = []
                     for box in results.boxes:
                         coords = box.xyxy[0].cpu().numpy() # [x1, y1, x2, y2]
@@ -135,19 +143,21 @@ class AIVerifier:
                     logger.info(f"YOLO full-image verified candidate at ({cX:.1f}, {cY:.1f}) -> Verified={is_verified}, Class={class_name}, Conf={conf:.2f}")
                     return is_verified, conf, f"yolo_full:{class_name}"
                 else:
-                    # If no YOLO detection overlaps, check if candidate has a clean circular shape.
-                    # This prevents false negatives when YOLO fails to detect a valid hole.
+                    # No overlapping YOLO box. This single-class model only has a 'hole' class (no
+                    # 'false_positive' class), so it can only CONFIRM holes, never reject them — using
+                    # it as a hard gate just drops real holes it happened to miss. So we accept any
+                    # candidate with a plausible bullet-hole shape. Now that before/after frames are
+                    # properly aligned the diff is clean, so these candidates are genuine holes, not
+                    # warp noise. Thresholds sized for real pellet holes (~6-8px on the 1000px warp).
                     is_clean_hole = False
                     if circularity is not None and solidity is not None and aspect_ratio is not None:
-                        # Tiny specks that YOLO missed are almost always warp/sensor noise; real
-                        # small holes are caught by YOLO itself. Only fall back for sizable blobs.
-                        is_clean_hole = (diameter_px >= 8.0) and (circularity >= 0.50) and (solidity >= 0.75) and (0.3 <= aspect_ratio <= 3.0)
-                        
+                        is_clean_hole = (diameter_px >= 5.0) and (circularity >= 0.45) and (solidity >= 0.65) and (0.3 <= aspect_ratio <= 3.0)
+
                     if is_clean_hole:
-                        logger.info(f"YOLO missed candidate at ({cX:.1f}, {cY:.1f}) but approved via OpenCV shape fallback (circ: {circularity:.2f}, solid: {solidity:.2f}).")
-                        return True, 0.70, "opencv_shape_fallback"
-                        
-                    logger.info(f"YOLO full-image rejected candidate at ({cX:.1f}, {cY:.1f}) - no overlapping YOLO detections.")
+                        logger.info(f"YOLO missed candidate at ({cX:.1f}, {cY:.1f}); approved via OpenCV shape (d={diameter_px:.1f}, circ={circularity:.2f}, solid={solidity:.2f}).")
+                        return True, 0.65, "opencv_shape_fallback"
+
+                    logger.info(f"Candidate at ({cX:.1f}, {cY:.1f}) rejected — no YOLO overlap and shape not hole-like.")
                     return False, 0.0, "no_overlapping_yolo_detection"
             except Exception as e:
                 logger.error(f"Error during YOLO full-image verification: {e}. Falling back to crop verification.")

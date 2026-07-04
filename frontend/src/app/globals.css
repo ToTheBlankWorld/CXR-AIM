@@ -1,43 +1,135 @@
+@import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Inter:wght@300;400;500;600;700&display=swap');
 @import "tailwindcss";
 
 :root {
-  --background: #090d16;
-  --foreground: #f3f4f6;
-  
-  --card-bg: rgba(17, 24, 39, 0.75);
-  --card-border: rgba(255, 255, 255, 0.08);
-  
-  --primary-glow: rgba(16, 185, 129, 0.15);
-  --accent-neon: #10b981;
-  --accent-red: #ef4444;
-  --accent-yellow: #f59e0b;
+  /* AMOLED Black Dark Theme (Default) */
+  --background: #000000; /* True AMOLED Black */
+  --surface: #0A0A0A; /* Near-Black Card Paper */
+  --surface-secondary: #141414; /* Dark Input Background */
+
+  --primary: #E08560; /* Claude Pastel Terracotta */
+  --primary-hover: #EAA080;
+  --primary-active: #D16A46;
+
+  --text: #F5F2EB; /* Warm Cream Text */
+  --text-secondary: #C4BFB7; /* Warm Muted Text */
+  --text-disabled: #858079; /* Warm Inactive Text */
+
+  --border: #262626; /* Subtle Neutral Border */
+  --divider: #1A1A1A;
+
+  --success: #88B084; /* Muted Sage Green */
+  --warning: #D9A752; /* Muted Mustard */
+  --error: #D96D6D; /* Muted Coral Red */
+  --info: #789EC4; /* Muted Soft Blue */
+
+  --selected: #2A1D15; /* Warm Terracotta-Tint Selection */
+  --hover: #161616;
+  --alternate: #0F0F0F;
+
+  --primary-glow: rgba(224, 133, 96, 0.12);
 }
 
 @theme inline {
+  --font-serif: 'Lora', Georgia, Cambria, serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card-bg);
-  --color-border: var(--card-border);
-  --color-neon: var(--accent-neon);
-  --color-red: var(--accent-red);
-  --color-yellow: var(--accent-yellow);
+  --color-surface: var(--surface);
+  --color-surface-secondary: var(--surface-secondary);
+  
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  
+  --color-text-primary: var(--text);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-disabled: var(--text-disabled);
+  
+  --color-border-custom: var(--border);
+  --color-divider-custom: var(--divider);
+  
+  --color-success-val: var(--success);
+  --color-warning-val: var(--warning);
+  --color-error-val: var(--error);
+  --color-info-val: var(--info);
+  
+  --color-selected-val: var(--selected);
+  --color-hover-val: var(--hover);
+  --color-alternate: var(--alternate);
+
+  /* Overrides for standard grays to map to Claude typography and borders */
+  --color-gray-50: var(--text);
+  --color-gray-100: var(--text);
+  --color-gray-200: var(--text-secondary);
+  --color-gray-300: var(--text-secondary);
+  --color-gray-400: var(--text-secondary);
+  --color-gray-500: var(--text-disabled);
+  --color-gray-600: var(--text-disabled);
+  --color-gray-700: var(--border);
+  --color-gray-800: var(--divider);
+  --color-gray-900: var(--surface-secondary);
+  --color-gray-950: var(--background);
+
+  /* Overrides for indigo to map to Claude terracotta primary accent */
+  --color-indigo-400: var(--primary-hover);
+  --color-indigo-500: var(--primary-hover);
+  --color-indigo-600: var(--primary);
+  --color-indigo-700: var(--primary-active);
+  --color-indigo-900: var(--selected);
+  --color-indigo-950: var(--selected);
+
+  /* Overrides for emerald to map to Claude success alerts */
+  --color-emerald-400: var(--success);
+  --color-emerald-500: var(--success);
+  --color-emerald-600: var(--success);
+  --color-emerald-950: var(--selected);
+
+  /* Overrides for amber to map to Claude warning alerts */
+  --color-amber-400: var(--warning);
+  --color-amber-500: var(--warning);
+  --color-amber-600: var(--warning);
+
+  /* Overrides for red to map to Claude error alerts */
+  --color-red-400: var(--error);
+  --color-red-500: var(--error);
+  --color-red-600: var(--error);
+
+  /* Overrides for blue/sky to map to Claude info alerts */
+  --color-blue-400: var(--info);
+  --color-blue-500: var(--info);
+  --color-blue-600: var(--info);
+  --color-sky-400: var(--info);
+  --color-sky-500: var(--info);
+
+  /* Overrides for violet to map to Claude active brand accent */
+  --color-violet-500: var(--primary-hover);
+  --color-violet-600: var(--primary-active);
+}
+
+html {
+  font-size: 18px !important;
 }
 
 body {
   background-color: var(--background);
-  color: var(--foreground);
-  font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  color: var(--text);
+  font-family: var(--font-sans);
   overflow-x: hidden;
 }
 
-/* Glassmorphism custom styles */
+h1, h2, h3, h4, h5, h6, .font-serif {
+  font-family: var(--font-serif) !important;
+}
+
+/* Glassmorphism custom styles - adapted to Claude warm paneling */
 .glass-panel {
-  background: var(--card-bg);
+  background: var(--surface);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--card-border);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.25);
 }
 
 .glow-border {
@@ -50,7 +142,7 @@ body {
   inset: 0;
   border-radius: 12px;
   padding: 1px;
-  background: linear-gradient(to bottom right, rgba(16, 185, 129, 0.4), transparent 50%, rgba(239, 68, 68, 0.2));
+  background: linear-gradient(to bottom right, rgba(224, 133, 96, 0.3), transparent 50%, rgba(217, 109, 109, 0.15));
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -67,13 +159,173 @@ body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(255, 255, 255, 0.01);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.15);
 }
 
+/* Button & Badge text color overrides for solid colored buttons */
+.bg-primary, .bg-primary-hover, .bg-primary-active,
+.bg-error-val, .bg-success-val {
+  color: #ffffff !important;
+}
+.bg-primary *, .bg-primary-hover *, .bg-primary-active *,
+.bg-error-val *, .bg-success-val * {
+  color: #ffffff !important;
+}
+
+.bg-warning-val, .bg-warning-val * {
+  color: #191919 !important; /* Warning uses dark text for legibility */
+}
+
+/* Light mode overrides block */
+.light {
+  /* Claude Light Theme */
+  --background: #FBF9F6; /* Claude Warm Cream Off-White */
+  --surface: #FFFFFF; /* Pure White Card Base */
+  --surface-secondary: #F5F0EB; /* Claude Warm Light Paper */
+
+  /* Brand Accent */
+  --primary: #D16A46; /* Claude Terracotta Orange */
+  --primary-hover: #E08560;
+  --primary-active: #B55734;
+
+  /* Typography */
+  --text: #191919; /* Claude Charcoal Black */
+  --text-secondary: #3C3935; /* Much darker gray (high contrast) */
+  --text-disabled: #65605A; /* Darker gray for disabled/caption text */
+
+  /* Borders & Dividers */
+  --border: #E5E0DA; /* Claude Light Slate Border */
+  --divider: #EDE8E2;
+
+  /* Semantic Alerts */
+  --success: #4A7C59; /* Forest Sage Green */
+  --warning: #B8860B; /* Dark Yellow Ochre */
+  --error: #C94A4A; /* Muted Coral Red */
+  --info: #2F6A8F; /* Slate Steel Blue */
+
+  /* Interaction and Custom states */
+  --selected: #F3EBE3; /* Soft Peach selection */
+  --hover: #F7F2EC;
+  --alternate: #F9F7F4;
+  
+  --primary-glow: rgba(209, 106, 70, 0.08);
+
+  /* Scrollbar override */
+  ::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.01);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.08);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 0, 0, 0.15);
+  }
+}
+
+/* Light mode utility overrides to gracefully adapt hardcoded Tailwind grays/whites */
+.light .text-white {
+  color: var(--text) !important;
+}
+
+.light .text-gray-100 {
+  color: var(--text) !important;
+}
+.light .text-gray-200 {
+  color: var(--text-secondary) !important;
+}
+.light .text-gray-300 {
+  color: var(--text-secondary) !important;
+}
+.light .text-gray-400 {
+  color: var(--text-secondary) !important;
+}
+.light .text-gray-500 {
+  color: var(--text-disabled) !important;
+}
+
+.light .bg-white\/2 {
+  background-color: rgba(0, 0, 0, 0.02) !important;
+}
+.light .bg-white\/5 {
+  background-color: rgba(0, 0, 0, 0.04) !important;
+}
+.light .bg-white\/10 {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+}
+.light .border-white\/5 {
+  border-color: rgba(0, 0, 0, 0.05) !important;
+}
+.light .border-white\/10 {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+}
+.light .hover\:bg-white\/5:hover {
+  background-color: rgba(0, 0, 0, 0.04) !important;
+}
+.light .hover\:bg-white\/10:hover {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+}
+.light .hover\:text-white:hover {
+  color: var(--text) !important;
+}
+
+/* Ensure solid action buttons/badges/gradients maintain white text visibility in light mode */
+.bg-indigo-600, .bg-indigo-600 *,
+.bg-indigo-500, .bg-indigo-500 *,
+.bg-blue-600, .bg-blue-600 *,
+.bg-blue-500, .bg-blue-500 *,
+.bg-blue-800, .bg-blue-800 *,
+.bg-red-600, .bg-red-600 *,
+.bg-red-500, .bg-red-500 *,
+.bg-red-800, .bg-red-800 *,
+.bg-emerald-600, .bg-emerald-600 *,
+.bg-emerald-500, .bg-emerald-500 *,
+.bg-violet-600, .bg-violet-600 *,
+.bg-violet-500, .bg-violet-500 *,
+.bg-rose-600, .bg-rose-600 *,
+.bg-rose-500, .bg-rose-500 *,
+.bg-amber-600, .bg-amber-600 *,
+.bg-amber-500, .bg-amber-500 *,
+.bg-orange-700, .bg-orange-700 *,
+.bg-neutral-800, .bg-neutral-800 *,
+.bg-primary, .bg-primary *,
+.bg-primary-hover, .bg-primary-hover *,
+.bg-primary-active, .bg-primary-active *,
+.bg-error-val, .bg-error-val *,
+.bg-success-val, .bg-success-val *,
+[class*="bg-gradient-to-"], [class*="bg-gradient-to-"] * {
+  color: #ffffff !important;
+}
+
+.light .bg-indigo-600, .light .bg-indigo-600 *,
+.light .bg-indigo-500, .light .bg-indigo-500 *,
+.light .bg-blue-600, .light .bg-blue-600 *,
+.light .bg-blue-500, .light .bg-blue-500 *,
+.light .bg-blue-800, .light .bg-blue-800 *,
+.light .bg-red-600, .light .bg-red-600 *,
+.light .bg-red-500, .light .bg-red-500 *,
+.light .bg-red-800, .light .bg-red-800 *,
+.light .bg-emerald-600, .light .bg-emerald-600 *,
+.light .bg-emerald-500, .light .bg-emerald-500 *,
+.light .bg-violet-600, .light .bg-violet-600 *,
+.light .bg-violet-500, .light .bg-violet-500 *,
+.light .bg-rose-600, .light .bg-rose-600 *,
+.light .bg-rose-500, .light .bg-rose-500 *,
+.light .bg-amber-600, .light .bg-amber-600 *,
+.light .bg-amber-500, .light .bg-amber-500 *,
+.light .bg-orange-700, .light .bg-orange-700 *,
+.light .bg-neutral-800, .light .bg-neutral-800 *,
+.light .bg-primary, .light .bg-primary *,
+.light .bg-primary-hover, .light .bg-primary-hover *,
+.light .bg-primary-active, .light .bg-primary-active *,
+.light .bg-error-val, .light .bg-error-val *,
+.light .bg-success-val, .light .bg-success-val *,
+.light [class*="bg-gradient-to-"], .light [class*="bg-gradient-to-"] * {
+  color: #ffffff !important;
+}

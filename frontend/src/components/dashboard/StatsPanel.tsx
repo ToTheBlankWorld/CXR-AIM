@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useStore, Shot } from "@/store/useStore";
+import { getDeterministicMockShots } from "@/store/mockData";
 import { BarChart2, Hash, Settings, Sliders, Target, Crosshair } from "lucide-react";
 
 interface StatsPanelProps {
@@ -11,134 +12,6 @@ interface StatsPanelProps {
 
 export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPanelProps = {}) {
   const { shots, userRole, activeSession } = useStore();
-
-  const getMockShooterShots = (sessionId: string, caliber: number = 5.56): Shot[] => [
-    {
-      id: "mock-shot-1",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 1,
-      x_raw: 679.53,
-      y_raw: 470.11,
-      x_calibrated: 312.58,
-      y_calibrated: 535.92,
-      x_warped: 679.53,
-      y_warped: 470.11,
-      diameter_px: 11.34,
-      diameter_mm: 9.07,
-      confidence: 0.59,
-      is_valid: true,
-      score: 4,
-      decimal_score: 4.0,
-      nearest_ring_value: 5,
-      distance_to_nearest_ring_mm: 7.4,
-      bullseye_id: 1,
-      distance_to_center_mm: 7.4,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.743988"
-    },
-    {
-      id: "mock-shot-2",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 2,
-      x_raw: 402.05,
-      y_raw: 451.95,
-      x_calibrated: 184.94,
-      y_calibrated: 515.22,
-      x_warped: 402.05,
-      y_warped: 451.95,
-      diameter_px: 8.63,
-      diameter_mm: 6.9,
-      confidence: 0.75,
-      is_valid: true,
-      score: 5,
-      decimal_score: 5.0,
-      nearest_ring_value: 5,
-      distance_to_nearest_ring_mm: -21.02,
-      bullseye_id: 1,
-      distance_to_center_mm: -21.02,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.744694"
-    },
-    {
-      id: "mock-shot-3",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 3,
-      x_raw: 319.57,
-      y_raw: 441.07,
-      x_calibrated: 147.0,
-      y_calibrated: 502.82,
-      x_warped: 319.57,
-      y_warped: 441.07,
-      diameter_px: 11.28,
-      diameter_mm: 9.03,
-      confidence: 0.62,
-      is_valid: true,
-      score: 4,
-      decimal_score: 4.0,
-      nearest_ring_value: 5,
-      distance_to_nearest_ring_mm: 16.92,
-      bullseye_id: 1,
-      distance_to_center_mm: 16.92,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.758013"
-    },
-    {
-      id: "mock-shot-4",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 4,
-      x_raw: 760.71,
-      y_raw: 413.75,
-      x_calibrated: 349.93,
-      y_calibrated: 471.67,
-      x_warped: 760.71,
-      y_warped: 413.75,
-      diameter_px: 14.3,
-      diameter_mm: 11.44,
-      confidence: 0.77,
-      is_valid: true,
-      score: 3,
-      decimal_score: 3.0,
-      nearest_ring_value: 4,
-      distance_to_nearest_ring_mm: 6.75,
-      bullseye_id: 2,
-      distance_to_center_mm: 6.75,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.763925"
-    },
-    {
-      id: "mock-shot-5",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 5,
-      x_raw: 289.21,
-      y_raw: 160.43,
-      x_calibrated: 133.04,
-      y_calibrated: 182.9,
-      x_warped: 289.21,
-      y_warped: 160.43,
-      diameter_px: 4.58,
-      diameter_mm: 3.67,
-      confidence: 0.42,
-      is_valid: true,
-      score: 0,
-      decimal_score: 0.0,
-      nearest_ring_value: 3,
-      distance_to_nearest_ring_mm: 159.42,
-      bullseye_id: 3,
-      distance_to_center_mm: 159.42,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.773725"
-    }
-  ];
 
   const getShooterShots = () => {
     if (!activeSession) return [];
@@ -150,13 +23,23 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
       targetShooter = selectedShooter;
     }
     
+    // For instructor dashboard with no specific shooter selected, return all shots.
+    // If no shots are present in the global store, combine the mock shots of all three roster shooters.
     if (userRole === "instructor" && !targetShooter) {
-      return [];
+      if (shots.length > 0) return shots;
+      const normalized = activeSession.unit_number || "12";
+      const sA = getDeterministicMockShots(activeSession.id, `${normalized}-01`);
+      const sB = getDeterministicMockShots(activeSession.id, `${normalized}-02`);
+      const sC = getDeterministicMockShots(activeSession.id, `${normalized}-03`);
+      return [...sA, ...sB, ...sC];
     }
     
     const actualShots = (() => {
       if (targetShooter) {
-        const shooterId = typeof targetShooter === "object" ? targetShooter.id : "";
+        const shooterId = typeof targetShooter === "object" ? targetShooter.id : (typeof targetShooter === "string" ? targetShooter : "");
+        if (shots.some(s => s.shooter_id)) {
+          return shots.filter(s => s.shooter_id === shooterId);
+        }
         if (shooterId.endsWith("-01") || shooterId.endsWith("-A")) {
           return shots.filter(s => s.shot_number % 3 === 1);
         } else if (shooterId.endsWith("-02") || shooterId.endsWith("-B")) {
@@ -169,7 +52,8 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
     })();
 
     if (actualShots.length === 0 && (userRole === "shooter" || selectedShooter !== null)) {
-      return getMockShooterShots(activeSession.id, activeSession.bullet_caliber);
+      const shooterId = typeof targetShooter === "object" ? targetShooter.id : (targetShooter || "shooter-01");
+      return getDeterministicMockShots(activeSession.id, shooterId);
     }
     return actualShots;
   };
@@ -272,7 +156,7 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
               className={`p-1.5 rounded-lg border transition ${
                 showSettings 
                   ? "bg-neon/15 border-neon text-neon" 
-                  : "bg-white/2 border-white/5 text-gray-400 hover:text-white hover:bg-white/5"
+                  : "bg-alternate border-divider-custom text-text-disabled hover:text-text-primary hover:bg-surface-secondary"
               }`}
               title="Configure Point Allocations"
             >
@@ -283,38 +167,38 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
 
         {/* Configuration Section (Collapsible Settings) */}
         {showSettings ? (
-          <div className="bg-[#090d16] border border-white/5 rounded-lg p-4 mb-1 space-y-3 max-h-[200px] overflow-y-auto scrollbar-thin">
-            <div className="flex items-center gap-1.5 pb-2 border-b border-white/5">
+          <div className="bg-background border border-divider-custom rounded-lg p-4 mb-1 space-y-3 max-h-[200px] overflow-y-auto scrollbar-thin">
+            <div className="flex items-center gap-1.5 pb-2 border-b border-divider-custom">
               <Sliders className="w-3.5 h-3.5 text-neon" />
-              <h4 className="text-xs font-mono font-bold text-white uppercase">Point Allocations Settings</h4>
+              <h4 className="text-xs font-mono font-bold text-text-primary uppercase">Point Allocations Settings</h4>
             </div>
 
             {/* Score Multiplier */}
             <div className="flex justify-between items-center">
-              <label className="text-[10px] font-mono text-gray-400 uppercase">Multiplier</label>
+              <label className="text-[10px] font-mono text-text-disabled uppercase">Multiplier</label>
               <input
                 type="number"
                 step="0.1"
                 min="0.1"
                 value={scoreMultiplier}
                 onChange={(e) => handleMultiplierChange(parseFloat(e.target.value) || 1.0)}
-                className="w-20 bg-[#030712] border border-white/10 rounded px-2 py-1 text-xs font-mono text-white text-center focus:outline-none focus:border-neon"
+                className="w-20 bg-surface-secondary border border-border-custom rounded px-2 py-1 text-xs font-mono text-text-primary text-center focus:outline-none focus:border-neon"
               />
             </div>
 
             {/* Custom ring weights */}
             <div className="space-y-2 pt-1">
-              <p className="text-[9px] font-mono text-gray-500 uppercase tracking-wider">Configure Points Per Ring Application:</p>
+              <p className="text-[9px] font-mono text-text-disabled uppercase tracking-wider">Configure Points Per Ring Application:</p>
               <div className="grid grid-cols-2 gap-2">
                 {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((ring) => (
-                  <div key={ring} className="flex justify-between items-center gap-1 bg-white/2 p-1.5 rounded border border-white/2">
+                  <div key={ring} className="flex justify-between items-center gap-1 bg-alternate p-1.5 rounded border border-white/2">
                     <span className="text-[10px] font-mono text-neon font-bold">Ring {ring}</span>
                     <input
                       type="number"
                       min="0"
                       value={pointAllocations[ring] !== undefined ? pointAllocations[ring] : ring}
                       onChange={(e) => handlePointChange(ring, parseInt(e.target.value) || 0)}
-                      className="w-10 bg-[#030712] border border-white/10 rounded py-0.5 text-center text-xs font-mono text-white focus:outline-none"
+                      className="w-10 bg-surface-secondary border border-border-custom rounded py-0.5 text-center text-xs font-mono text-text-primary focus:outline-none"
                     />
                   </div>
                 ))}
@@ -324,9 +208,9 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
         ) : null}
 
         {/* Grouping Card */}
-        <div className="bg-white/2 border border-white/5 p-4 rounded-lg flex flex-col gap-1.5 mb-1 font-mono">
+        <div className="bg-alternate border border-divider-custom p-4 rounded-lg flex flex-col gap-1.5 mb-1 font-mono">
           <div className="flex justify-between items-center">
-            <span className="text-xs text-gray-400 flex items-center gap-1.5">
+            <span className="text-xs text-text-disabled flex items-center gap-1.5">
               <Crosshair className="w-3.5 h-3.5 text-neon" />
               Grouping (Max Spread)
             </span>
@@ -335,11 +219,11 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
             </span>
           </div>
           <div className="flex justify-between items-center text-[11px]">
-            <span className="text-gray-500">Max Bullet Distance:</span>
-            <span className="text-gray-400 font-bold">{groupingMm.toFixed(1)} mm</span>
+            <span className="text-text-disabled">Max Bullet Distance:</span>
+            <span className="text-text-disabled font-bold">{groupingMm.toFixed(1)} mm</span>
           </div>
-          <div className="mt-1 pt-1.5 border-t border-white/5 flex justify-between items-center text-xs">
-            <span className="text-gray-400 font-bold">Grouping Category:</span>
+          <div className="mt-1 pt-1.5 border-t border-divider-custom flex justify-between items-center text-xs">
+            <span className="text-text-disabled font-bold">Grouping Category:</span>
             <span className="px-2 py-0.5 bg-neon/10 border border-neon/30 text-neon rounded font-bold text-[10px]">
               {getGroupingBucket(groupingInches)}
             </span>
@@ -348,28 +232,28 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
 
         {/* Shots List (Application Score and Allocated Points) */}
         <div className="space-y-1.5">
-          <div className="flex justify-between text-[10px] font-mono uppercase tracking-wider text-gray-500 px-2">
+          <div className="flex justify-between text-[10px] font-mono uppercase tracking-wider text-text-disabled px-2">
             <span>Shot Number & Application</span>
             <span>Allocated Points</span>
           </div>
           {validShots.length === 0 ? (
-            <div className="flex flex-col items-center justify-center text-center p-4 border border-dashed border-white/5 rounded-lg">
-              <Target className="w-8 h-8 text-gray-600 mb-1.5" />
-              <p className="text-[10px] font-mono text-gray-500">No shots recorded yet.</p>
+            <div className="flex flex-col items-center justify-center text-center p-4 border border-dashed border-divider-custom rounded-lg">
+              <Target className="w-8 h-8 text-text-secondary mb-1.5" />
+              <p className="text-[10px] font-mono text-text-disabled">No shots recorded yet.</p>
             </div>
           ) : (
             validShots.map((shot, idx) => (
               <div
                 key={shot.id}
-                className="flex justify-between items-center bg-white/2 border border-white/5 px-3 py-2 rounded-lg font-mono text-xs hover:border-white/10 transition"
+                className="flex justify-between items-center bg-alternate border border-divider-custom px-3 py-2 rounded-lg font-mono text-xs hover:border-border-custom transition"
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-gray-500 font-bold">#{shot.shot_number}</span>
-                  <span className="text-white bg-white/5 px-1.5 py-0.5 rounded border border-white/5">
+                  <span className="text-text-disabled font-bold">#{shot.shot_number}</span>
+                  <span className="text-text-primary bg-surface-secondary px-1.5 py-0.5 rounded border border-divider-custom">
                     Application {shot.score ?? "Out"}
                   </span>
                 </div>
-                <span className="font-bold text-emerald-400">
+                <span className="font-bold text-success-val">
                   {getAllocatedPoints(shot.score)} pts
                 </span>
               </div>
@@ -379,14 +263,14 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
       </div>
 
       {/* Bottom Summary Panel */}
-      <div className="border-t border-white/5 pt-4 mt-1 bg-white/1 rounded-lg p-3 border border-white/5">
+      <div className="border-t border-divider-custom pt-4 mt-1 bg-white/1 rounded-lg p-3 border border-divider-custom">
         <div className="flex justify-between items-center font-mono">
           <div className="leading-tight">
-            <p className="text-[10px] text-gray-500 uppercase tracking-wider">Total Allocated Points</p>
-            <p className="text-[9px] text-gray-600 mt-0.5">Custom configurations applied</p>
+            <p className="text-[10px] text-text-disabled uppercase tracking-wider">Total Allocated Points</p>
+            <p className="text-[9px] text-text-secondary mt-0.5">Custom configurations applied</p>
           </div>
-          <span className="text-xl font-bold font-mono text-emerald-400">
-            {totalAllocatedPoints.toFixed(1)} <span className="text-xs text-gray-500">pts</span>
+          <span className="text-xl font-bold font-mono text-success-val">
+            {totalAllocatedPoints.toFixed(1)} <span className="text-xs text-text-disabled">pts</span>
           </span>
         </div>
       </div>

@@ -3,7 +3,8 @@ import { BACKEND_URL } from "@/config";
 
 import React, { useRef, useEffect, useState } from "react";
 import { useStore, Shot, Candidate } from "@/store/useStore";
-import { Maximize2, ShieldAlert, Crosshair, Trash2, Eye, EyeOff } from "lucide-react";
+import { getDeterministicMockShots } from "@/store/mockData";
+import { Maximize2, ShieldAlert, Crosshair, Trash2, Eye, EyeOff, RotateCw } from "lucide-react";
 
 interface LiveTargetViewProps {
   cameraOnline: boolean;
@@ -40,134 +41,6 @@ export default function LiveTargetView({
     searchQuery
   } = useStore();
 
-  const getMockShooterShots = (sessionId: string, caliber: number = 5.56): Shot[] => [
-    {
-      id: "mock-shot-1",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 1,
-      x_raw: 679.53,
-      y_raw: 470.11,
-      x_calibrated: 312.58,
-      y_calibrated: 535.92,
-      x_warped: 679.53,
-      y_warped: 470.11,
-      diameter_px: 11.34,
-      diameter_mm: 9.07,
-      confidence: 0.59,
-      is_valid: true,
-      score: 4,
-      decimal_score: 4.0,
-      nearest_ring_value: 5,
-      distance_to_nearest_ring_mm: 7.4,
-      bullseye_id: 1,
-      distance_to_center_mm: 7.4,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.743988"
-    },
-    {
-      id: "mock-shot-2",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 2,
-      x_raw: 402.05,
-      y_raw: 451.95,
-      x_calibrated: 184.94,
-      y_calibrated: 515.22,
-      x_warped: 402.05,
-      y_warped: 451.95,
-      diameter_px: 8.63,
-      diameter_mm: 6.9,
-      confidence: 0.75,
-      is_valid: true,
-      score: 5,
-      decimal_score: 5.0,
-      nearest_ring_value: 5,
-      distance_to_nearest_ring_mm: -21.02,
-      bullseye_id: 1,
-      distance_to_center_mm: -21.02,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.744694"
-    },
-    {
-      id: "mock-shot-3",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 3,
-      x_raw: 319.57,
-      y_raw: 441.07,
-      x_calibrated: 147.0,
-      y_calibrated: 502.82,
-      x_warped: 319.57,
-      y_warped: 441.07,
-      diameter_px: 11.28,
-      diameter_mm: 9.03,
-      confidence: 0.62,
-      is_valid: true,
-      score: 4,
-      decimal_score: 4.0,
-      nearest_ring_value: 5,
-      distance_to_nearest_ring_mm: 16.92,
-      bullseye_id: 1,
-      distance_to_center_mm: 16.92,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.758013"
-    },
-    {
-      id: "mock-shot-4",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 4,
-      x_raw: 760.71,
-      y_raw: 413.75,
-      x_calibrated: 349.93,
-      y_calibrated: 471.67,
-      x_warped: 760.71,
-      y_warped: 413.75,
-      diameter_px: 14.3,
-      diameter_mm: 11.44,
-      confidence: 0.77,
-      is_valid: true,
-      score: 3,
-      decimal_score: 3.0,
-      nearest_ring_value: 4,
-      distance_to_nearest_ring_mm: 6.75,
-      bullseye_id: 2,
-      distance_to_center_mm: 6.75,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.763925"
-    },
-    {
-      id: "mock-shot-5",
-      session_id: sessionId,
-      image_id: null,
-      shot_number: 5,
-      x_raw: 289.21,
-      y_raw: 160.43,
-      x_calibrated: 133.04,
-      y_calibrated: 182.9,
-      x_warped: 289.21,
-      y_warped: 160.43,
-      diameter_px: 4.58,
-      diameter_mm: 3.67,
-      confidence: 0.42,
-      is_valid: true,
-      score: 0,
-      decimal_score: 0.0,
-      nearest_ring_value: 3,
-      distance_to_nearest_ring_mm: 159.42,
-      bullseye_id: 3,
-      distance_to_center_mm: 159.42,
-      boundary_status: "certain",
-      localization_error_mm: 0.57,
-      created_at: "2026-06-22T09:20:45.773725"
-    }
-  ];
-
   const getShooterShots = () => {
     if (!activeSession) return [];
     
@@ -178,13 +51,23 @@ export default function LiveTargetView({
       targetShooter = selectedShooter;
     }
     
+    // For instructor dashboard with no specific shooter selected, return all shots.
+    // If no shots are present in the global store, combine the mock shots of all three roster shooters.
     if (userRole === "instructor" && !targetShooter) {
-      return [];
+      if (shots.length > 0) return shots;
+      const normalized = activeSession.unit_number || "12";
+      const sA = getDeterministicMockShots(activeSession.id, `${normalized}-01`);
+      const sB = getDeterministicMockShots(activeSession.id, `${normalized}-02`);
+      const sC = getDeterministicMockShots(activeSession.id, `${normalized}-03`);
+      return [...sA, ...sB, ...sC];
     }
     
     const actualShots = (() => {
       if (targetShooter) {
-        const shooterId = typeof targetShooter === "object" ? targetShooter.id : "";
+        const shooterId = typeof targetShooter === "object" ? targetShooter.id : (typeof targetShooter === "string" ? targetShooter : "");
+        if (shots.some(s => s.shooter_id)) {
+          return shots.filter(s => s.shooter_id === shooterId);
+        }
         if (shooterId.endsWith("-01") || shooterId.endsWith("-A")) {
           return shots.filter(s => s.shot_number % 3 === 1);
         } else if (shooterId.endsWith("-02") || shooterId.endsWith("-B")) {
@@ -197,7 +80,8 @@ export default function LiveTargetView({
     })();
 
     if (actualShots.length === 0 && (userRole === "shooter" || selectedShooter !== null)) {
-      return getMockShooterShots(activeSession.id, activeSession.bullet_caliber);
+      const shooterId = typeof targetShooter === "object" ? targetShooter.id : (targetShooter || "shooter-01");
+      return getDeterministicMockShots(activeSession.id, shooterId);
     }
     return actualShots;
   };
@@ -244,6 +128,15 @@ export default function LiveTargetView({
   const [isClearing, setIsClearing] = useState(false);
   const [showCandidates, setShowCandidates] = useState(true);
   const [showMarkings, setShowMarkings] = useState(true);
+  const [themeCounter, setThemeCounter] = useState(0);
+
+  useEffect(() => {
+    const handleThemeChange = () => {
+      setThemeCounter((prev) => prev + 1);
+    };
+    window.addEventListener("pilss-theme-change", handleThemeChange);
+    return () => window.removeEventListener("pilss-theme-change", handleThemeChange);
+  }, []);
 
   const handleClearShots = async () => {
     if (!activeSession) return;
@@ -301,6 +194,26 @@ export default function LiveTargetView({
 
   const [activeTab, setActiveTab] = useState<"markings" | "calibration" | "rectified" | "alignment" | "diff" | "virtual">("rectified");
   const [debugRefreshKey, setDebugRefreshKey] = useState(Date.now());
+
+  // Rotation (degrees clockwise) applied to the RAW camera frame in the Real Image tab so a
+  // sideways-mounted camera can still be viewed in portrait. Persisted across sessions.
+  // Shot markers / contours / candidates are rotated together with the image.
+  const [rawRotation, setRawRotation] = useState<0 | 90 | 180 | 270>(90);
+  useEffect(() => {
+    const saved = localStorage.getItem("cxr-raw-rotation");
+    if (saved !== null && ["0", "90", "180", "270"].includes(saved)) {
+      setRawRotation(parseInt(saved, 10) as 0 | 90 | 180 | 270);
+    }
+  }, []);
+  const cycleRawRotation = () => {
+    setRawRotation((prev) => {
+      const next = ((prev + 90) % 360) as 0 | 90 | 180 | 270;
+      localStorage.setItem("cxr-raw-rotation", next.toString());
+      return next;
+    });
+  };
+  // Extra draw geometry the hover handler needs to invert the rotation mapping.
+  const drawDimsRef = useRef({ w: 0, h: 0 });
   const [alignmentError, setAlignmentError] = useState(false);
   const [diffError, setDiffError] = useState(false);
   const [calibrationError, setCalibrationError] = useState(false);
@@ -404,6 +317,11 @@ export default function LiveTargetView({
       imgRatio = 1.0;
     }
 
+    // The Real Image tab may display the raw frame rotated 90°/270°; swap the aspect to match.
+    if (activeTab === "markings" && (rawRotation === 90 || rawRotation === 270)) {
+      imgRatio = 1 / imgRatio;
+    }
+
     const height = Math.round(width / imgRatio);
     setDimensions({ width, height });
   };
@@ -412,7 +330,7 @@ export default function LiveTargetView({
     triggerResize();
     window.addEventListener("resize", triggerResize);
     return () => window.removeEventListener("resize", triggerResize);
-  }, [imgLoaded, targetDefinition, activeTab, currentBgUrl, calibrationAspectRatio]);
+  }, [imgLoaded, targetDefinition, activeTab, currentBgUrl, calibrationAspectRatio, rawRotation]);
 
   // Main Canvas Render loop
   useEffect(() => {
@@ -444,6 +362,12 @@ export default function LiveTargetView({
           imgRatio = 1.0;
         }
 
+        // Rotation only applies to the RAW camera frame shown in the Real Image tab.
+        const rot = activeTab === "markings" && hasBgImage && img ? rawRotation : 0;
+        if (rot === 90 || rot === 270) {
+          imgRatio = 1 / imgRatio;
+        }
+
         const canvasRatio = canvas.width / canvas.height;
         let drawW = canvas.width;
         let drawH = canvas.height;
@@ -462,22 +386,45 @@ export default function LiveTargetView({
 
         // Draw background
         if (hasBgImage && img) {
-          ctx.drawImage(img, dx, dy, drawW, drawH);
+          if (rot !== 0) {
+            // Draw the raw frame rotated into the fitted (dx, dy, drawW, drawH) box.
+            ctx.save();
+            if (rot === 90) {
+              ctx.translate(dx + drawW, dy);
+              ctx.rotate(Math.PI / 2);
+              ctx.drawImage(img, 0, 0, drawH, drawW);
+            } else if (rot === 180) {
+              ctx.translate(dx + drawW, dy + drawH);
+              ctx.rotate(Math.PI);
+              ctx.drawImage(img, 0, 0, drawW, drawH);
+            } else {
+              ctx.translate(dx, dy + drawH);
+              ctx.rotate(-Math.PI / 2);
+              ctx.drawImage(img, 0, 0, drawH, drawW);
+            }
+            ctx.restore();
+          } else {
+            ctx.drawImage(img, dx, dy, drawW, drawH);
+          }
           if (activeTab === "virtual" && targetDefinition) {
             scaleRef.current = drawW / targetDefinition.width_mm;
           } else if (activeTab === "rectified") {
             scaleRef.current = drawW / 1000.0;
           } else {
-            scaleRef.current = drawW / img.naturalWidth;
+            // Uniform scale from raw pixels to canvas; for 90°/270° the raw height spans drawW.
+            scaleRef.current = rot === 90 || rot === 270
+              ? drawW / img.naturalHeight
+              : drawW / img.naturalWidth;
           }
         } else {
           // Draw fallback digital target paper sheet
-          ctx.fillStyle = "#1e293b"; // Slate-800 backdrop
+          const isLightMode = typeof document !== "undefined" && document.body.classList.contains("light");
+          ctx.fillStyle = isLightMode ? "#F5F0EB" : "#141414"; // Theme-based backdrop
           ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-          ctx.fillStyle = "#f8fafc"; // Slate-50 off-white paper
+          ctx.fillStyle = isLightMode ? "#FFFFFF" : "#0A0A0A"; // Claude theme surface
           ctx.fillRect(dx, dy, drawW, drawH);
-          ctx.strokeStyle = "#94a3b8"; // Slate-400 border
+          ctx.strokeStyle = isLightMode ? "#E5E0DA" : "#262626"; // Claude theme border
           ctx.lineWidth = 2;
           ctx.strokeRect(dx, dy, drawW, drawH);
 
@@ -489,7 +436,17 @@ export default function LiveTargetView({
         }
 
         offsetRef.current = { x: dx, y: dy };
+        drawDimsRef.current = { w: drawW, h: drawH };
         const currentScale = scaleRef.current;
+
+        // Maps a point in RAW frame pixels to canvas coords, honoring the Real Image rotation.
+        const mapRawPt = (x: number, y: number) => {
+          const s = currentScale;
+          if (rot === 90) return { x: dx + drawW - y * s, y: dy + x * s };
+          if (rot === 180) return { x: dx + drawW - x * s, y: dy + drawH - y * s };
+          if (rot === 270) return { x: dx + y * s, y: dy + drawH - x * s };
+          return { x: dx + x * s, y: dy + y * s };
+        };
         const mmToCanvasScaleX = drawW / (targetDefinition?.width_mm || 500);
         const mmToCanvasScaleY = drawH / (targetDefinition?.height_mm || 500);
         mmScaleXRef.current = mmToCanvasScaleX;
@@ -646,8 +603,9 @@ export default function LiveTargetView({
             const diameter_mm = shot.diameter_mm || targetDefinition?.bullet_caliber || 4.5;
             radius = (diameter_mm * mmToCanvasScaleX) / 2;
           } else {
-            canvasX = shot.x_raw * currentScale + dx;
-            canvasY = shot.y_raw * currentScale + dy;
+            const pt = mapRawPt(shot.x_raw, shot.y_raw);
+            canvasX = pt.x;
+            canvasY = pt.y;
             radius = (shot.diameter_px * currentScale) / 2;
           }
 
@@ -657,10 +615,9 @@ export default function LiveTargetView({
           if (activeTab === "markings" && shot.detection && shot.detection.raw_contour) {
             ctx.beginPath();
             shot.detection.raw_contour.forEach((pt, index) => {
-              const px = pt[0] * currentScale + dx;
-              const py = pt[1] * currentScale + dy;
-              if (index === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
+              const mapped = mapRawPt(pt[0], pt[1]);
+              if (index === 0) ctx.moveTo(mapped.x, mapped.y);
+              else ctx.lineTo(mapped.x, mapped.y);
             });
             ctx.closePath();
             ctx.strokeStyle = isSelected ? "#ef4444" : "#10b981";
@@ -722,8 +679,9 @@ export default function LiveTargetView({
               const rawWidth = imageRef.current ? imageRef.current.naturalWidth : 1000;
               radius = (candidate.diameter_px * (1000 / rawWidth) * currentScale) / 2;
             } else {
-              canvasX = candidate.x_raw * currentScale + dx;
-              canvasY = candidate.y_raw * currentScale + dy;
+              const pt = mapRawPt(candidate.x_raw, candidate.y_raw);
+              canvasX = pt.x;
+              canvasY = pt.y;
               radius = (candidate.diameter_px * currentScale) / 2;
             }
 
@@ -762,7 +720,9 @@ export default function LiveTargetView({
         const cx = canvas.width / 2;
         const cy = canvas.height / 2;
 
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.02)";
+        const isLight = typeof document !== "undefined" && document.body.classList.contains("light");
+
+        ctx.strokeStyle = isLight ? "rgba(0, 0, 0, 0.03)" : "rgba(255, 255, 255, 0.02)";
         ctx.lineWidth = 1;
         const gridSize = 40;
         for (let x = gridSize; x < canvas.width; x += gridSize) {
@@ -787,11 +747,11 @@ export default function LiveTargetView({
         ctx.lineTo(cx, canvas.height);
         ctx.stroke();
 
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
+        ctx.strokeStyle = isLight ? "rgba(0, 0, 0, 0.08)" : "rgba(255, 255, 255, 0.05)";
         ctx.lineWidth = 1;
         ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
 
-        ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+        ctx.fillStyle = isLight ? "rgba(15, 23, 42, 0.45)" : "rgba(255, 255, 255, 0.35)";
         ctx.font = "bold 11px monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -805,7 +765,7 @@ export default function LiveTargetView({
     return () => {
       cancelAnimationFrame(animationFrameId);
     };
-  }, [imgLoaded, currentShots, candidates, filteredShots, filteredCandidates, showCandidates, selectedShotId, dimensions, targetDefinition, activeTab, projectedZones, showMarkings, selectedShooter]);
+  }, [imgLoaded, currentShots, candidates, filteredShots, filteredCandidates, showCandidates, selectedShotId, dimensions, targetDefinition, activeTab, projectedZones, showMarkings, selectedShooter, themeCounter, rawRotation]);
 
   // Handle hover detection
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -844,8 +804,24 @@ export default function LiveTargetView({
         canvasX = wx * scaleRef.current + offsetRef.current.x;
         canvasY = wy * scaleRef.current + offsetRef.current.y;
       } else {
-        canvasX = shot.x_raw * scaleRef.current + offsetRef.current.x;
-        canvasY = shot.y_raw * scaleRef.current + offsetRef.current.y;
+        // Apply the same Real Image rotation mapping used by the render loop.
+        const s = scaleRef.current;
+        const ox = offsetRef.current.x;
+        const oy = offsetRef.current.y;
+        const { w: dw, h: dh } = drawDimsRef.current;
+        if (rawRotation === 90) {
+          canvasX = ox + dw - shot.y_raw * s;
+          canvasY = oy + shot.x_raw * s;
+        } else if (rawRotation === 180) {
+          canvasX = ox + dw - shot.x_raw * s;
+          canvasY = oy + dh - shot.y_raw * s;
+        } else if (rawRotation === 270) {
+          canvasX = ox + shot.y_raw * s;
+          canvasY = oy + dh - shot.x_raw * s;
+        } else {
+          canvasX = shot.x_raw * s + ox;
+          canvasY = shot.y_raw * s + oy;
+        }
       }
       
       const distance = Math.sqrt((mouseX - canvasX) ** 2 + (mouseY - canvasY) ** 2);
@@ -879,7 +855,7 @@ export default function LiveTargetView({
               } ${
                 activeTab === "rectified"
                   ? "bg-neon/15 text-neon border-neon shadow-md"
-                  : "bg-white/5 text-gray-400 border-white/10 hover:text-white hover:bg-white/10"
+                  : "bg-surface-secondary text-text-disabled border-border-custom hover:text-text-primary hover:bg-surface-secondary"
               }`}
             >
               Adjusted View
@@ -893,7 +869,7 @@ export default function LiveTargetView({
               } ${
                 activeTab === "virtual"
                   ? "bg-neon/15 text-neon border-neon shadow-md"
-                  : "bg-white/5 text-gray-400 border-white/10 hover:text-white hover:bg-white/10"
+                  : "bg-surface-secondary text-text-disabled border-border-custom hover:text-text-primary hover:bg-surface-secondary"
               }`}
             >
               Virtual Target
@@ -904,7 +880,7 @@ export default function LiveTargetView({
               className={`py-2.5 text-center font-mono text-xs uppercase font-bold tracking-wider rounded-lg transition border ${
                 activeTab === "markings"
                   ? "bg-neon/15 text-neon border-neon shadow-md"
-                  : "bg-white/5 text-gray-400 border-white/10 hover:text-white hover:bg-white/10"
+                  : "bg-surface-secondary text-text-disabled border-border-custom hover:text-text-primary hover:bg-surface-secondary"
               }`}
             >
               Real Image
@@ -917,10 +893,10 @@ export default function LiveTargetView({
               type="button"
               onClick={handlePingCamera}
               disabled={pingCooldown > 0}
-              className={`flex items-center gap-2 px-3 py-1.5 bg-white/3 hover:bg-white/5 border rounded-lg text-xs font-mono font-bold transition duration-150 disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`flex items-center gap-2 px-3 py-1.5 bg-alternate hover:bg-surface-secondary border rounded-lg text-xs font-mono font-bold transition duration-150 disabled:opacity-40 disabled:cursor-not-allowed ${
                 cameraOnline || isCameraActive
-                  ? "text-emerald-400 border-emerald-500/30 hover:border-emerald-500/50"
-                  : "text-red-400 border-red-500/30 hover:border-red-500/50"
+                  ? "text-success-val border-emerald-500/30 hover:border-emerald-500/50"
+                  : "text-error-val border-red-500/30 hover:border-red-500/50"
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${cameraOnline || isCameraActive ? "bg-emerald-400 animate-pulse neon-glow" : "bg-red-400"}`} />
@@ -935,8 +911,8 @@ export default function LiveTargetView({
                   onClick={() => setShowCandidates(!showCandidates)}
                   className={`flex items-center gap-1 px-2 py-1 rounded border transition text-[10px] font-mono font-bold uppercase ${
                     showCandidates
-                      ? "bg-amber-950/40 border-amber-500/30 text-amber-400"
-                      : "bg-white/2 border-white/5 text-gray-400 hover:text-white"
+                      ? "bg-warning-val/15 border-amber-500/30 text-warning-val"
+                      : "bg-alternate border-divider-custom text-text-disabled hover:text-text-primary"
                   }`}
                   title="Toggle candidate proposals"
                 >
@@ -951,8 +927,8 @@ export default function LiveTargetView({
                   onClick={() => setShowMarkings(!showMarkings)}
                   className={`flex items-center gap-1 px-2 py-1 rounded border transition text-[10px] font-mono font-bold uppercase ${
                     showMarkings
-                      ? "bg-emerald-950/40 border-emerald-500/20 text-emerald-400"
-                      : "bg-white/2 border-white/5 text-gray-400 hover:text-white"
+                      ? "bg-success-val/15 border-emerald-500/20 text-success-val"
+                      : "bg-alternate border-divider-custom text-text-disabled hover:text-text-primary"
                   }`}
                   title="Toggle markings overlay"
                 >
@@ -963,7 +939,7 @@ export default function LiveTargetView({
               <button
                 type="button"
                 onClick={triggerResize}
-                className="p-1.5 rounded bg-white/2 border border-white/5 text-gray-400 hover:text-white transition"
+                className="p-1.5 rounded bg-alternate border border-divider-custom text-text-disabled hover:text-text-primary transition"
                 title="Recenter View"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
@@ -985,8 +961,8 @@ export default function LiveTargetView({
                   onClick={() => setShowCandidates(!showCandidates)}
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded border transition text-xs font-mono ${
                     showCandidates
-                      ? "bg-amber-950/40 border-amber-500/30 text-amber-400 hover:bg-amber-900/40"
-                      : "bg-white/5 border-white/5 hover:bg-white/10 text-gray-400 hover:text-white"
+                      ? "bg-warning-val/15 border-amber-500/30 text-warning-val hover:bg-amber-900/40"
+                      : "bg-surface-secondary border-divider-custom hover:bg-surface-secondary text-text-disabled hover:text-text-primary"
                   }`}
                   title="Toggle showing candidate proposals (classical CV)"
                 >
@@ -998,7 +974,7 @@ export default function LiveTargetView({
                   type="button"
                   onClick={handleClearShots}
                   disabled={isClearing}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-red-950/40 border border-red-500/20 hover:bg-red-900/40 transition text-red-400 hover:text-red-300 text-xs font-mono"
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-error-val/15 border border-red-500/20 hover:bg-red-900/40 transition text-error-val hover:text-error-val text-xs font-mono"
                   title="Clear all shot markings"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -1011,8 +987,8 @@ export default function LiveTargetView({
                   onClick={() => setShowMarkings(!showMarkings)}
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded border transition text-xs font-mono ${
                     showMarkings
-                      ? "bg-emerald-950/40 border-emerald-500/20 text-emerald-400 hover:bg-emerald-900/40 hover:text-emerald-300"
-                      : "bg-white/5 border-white/10 text-gray-400 hover:bg-white/10 hover:text-white"
+                      ? "bg-success-val/15 border-emerald-500/20 text-success-val hover:bg-emerald-900/40 hover:text-emerald-300"
+                      : "bg-surface-secondary border-border-custom text-text-disabled hover:bg-surface-secondary hover:text-text-primary"
                   }`}
                   title={showMarkings ? "Hide markings overlay" : "Show markings overlay"}
                 >
@@ -1020,21 +996,21 @@ export default function LiveTargetView({
                   <span>{showMarkings ? "HIDE MARKS" : "SHOW MARKS"}</span>
                 </button>
               )}
-              <button type="button" onClick={triggerResize} className="p-1.5 rounded bg-white/5 border border-white/5 hover:bg-white/10 transition text-gray-400 hover:text-white" title="Recenter View">
+              <button type="button" onClick={triggerResize} className="p-1.5 rounded bg-surface-secondary border border-divider-custom hover:bg-surface-secondary transition text-text-disabled hover:text-text-primary" title="Recenter View">
                 <Maximize2 className="w-4 h-4" />
               </button>
             </div>
           </div>
 
           {/* Dev Pipeline Verification Tabs */}
-          <div className="flex w-full border-b border-white/5 mb-4 gap-1">
+          <div className="flex w-full border-b border-divider-custom mb-4 gap-1">
             <button
               type="button"
               onClick={() => setActiveTab("markings")}
               className={`flex-1 py-1.5 text-center font-mono text-[10px] uppercase font-bold tracking-wider transition border-b-2 ${
                 activeTab === "markings"
-                  ? "text-neon border-neon bg-white/2"
-                  : "text-gray-500 hover:text-gray-300 border-transparent"
+                  ? "text-neon border-neon bg-alternate"
+                  : "text-text-disabled hover:text-text-secondary border-transparent"
               }`}
             >
               Real Image
@@ -1047,8 +1023,8 @@ export default function LiveTargetView({
                 !activeSession ? "opacity-30 cursor-not-allowed border-transparent" : ""
               } ${
                 activeTab === "calibration"
-                  ? "text-neon border-neon bg-white/2"
-                  : "text-gray-500 hover:text-gray-300 border-transparent"
+                  ? "text-neon border-neon bg-alternate"
+                  : "text-text-disabled hover:text-text-secondary border-transparent"
               }`}
             >
               Calibration
@@ -1061,8 +1037,8 @@ export default function LiveTargetView({
                 !activeSession ? "opacity-30 cursor-not-allowed border-transparent" : ""
               } ${
                 activeTab === "rectified"
-                  ? "text-neon border-neon bg-white/2"
-                  : "text-gray-500 hover:text-gray-300 border-transparent"
+                  ? "text-neon border-neon bg-alternate"
+                  : "text-text-disabled hover:text-text-secondary border-transparent"
               }`}
             >
               Adjusted View
@@ -1075,8 +1051,8 @@ export default function LiveTargetView({
                 !activeSession ? "opacity-30 cursor-not-allowed border-transparent" : ""
               } ${
                 activeTab === "virtual"
-                  ? "text-neon border-neon bg-white/2"
-                  : "text-gray-500 hover:text-gray-300 border-transparent"
+                  ? "text-neon border-neon bg-alternate"
+                  : "text-text-disabled hover:text-text-secondary border-transparent"
               }`}
             >
               Virtual Target
@@ -1091,8 +1067,8 @@ export default function LiveTargetView({
                     !activeSession ? "opacity-30 cursor-not-allowed border-transparent" : ""
                   } ${
                     activeTab === "alignment"
-                      ? "text-neon border-neon bg-white/2"
-                      : "text-gray-500 hover:text-gray-300 border-transparent"
+                      ? "text-neon border-neon bg-alternate"
+                      : "text-text-disabled hover:text-text-secondary border-transparent"
                   }`}
                 >
                   ORB Alignment
@@ -1105,8 +1081,8 @@ export default function LiveTargetView({
                     !activeSession ? "opacity-30 cursor-not-allowed border-transparent" : ""
                   } ${
                     activeTab === "diff"
-                      ? "text-neon border-neon bg-white/2"
-                      : "text-gray-500 hover:text-gray-300 border-transparent"
+                      ? "text-neon border-neon bg-alternate"
+                      : "text-text-disabled hover:text-text-secondary border-transparent"
                   }`}
                 >
                   Diff Binary Map
@@ -1117,7 +1093,19 @@ export default function LiveTargetView({
         </>
       )}
 
-      <div className="relative border border-white/5 bg-[#030712] rounded-lg overflow-hidden flex items-center justify-center p-2 w-full">
+      <div className="relative border border-divider-custom bg-surface-secondary rounded-lg overflow-hidden flex items-center justify-center p-2 w-full">
+        {/* Rotate control — only for the raw camera frame (Real Image tab) */}
+        {activeTab === "markings" && (
+          <button
+            type="button"
+            onClick={cycleRawRotation}
+            title={`Rotate view (currently ${rawRotation}°)`}
+            className="absolute top-3 right-3 z-10 flex items-center gap-1.5 px-2 py-1.5 rounded bg-black/60 border border-white/10 text-white/80 hover:text-white hover:bg-black/80 transition text-[10px] font-mono font-bold"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            {rawRotation}°
+          </button>
+        )}
         {/* Real Image, Virtual Target & Rectified View (Canvas) */}
         <div className={(activeTab === "markings" || activeTab === "virtual" || (activeTab === "rectified" && !rectifiedError && imgLoaded)) ? "block" : "hidden"}>
           <canvas
@@ -1143,8 +1131,8 @@ export default function LiveTargetView({
             ) : (
               <div className="flex flex-col items-center justify-center p-6 text-center">
                 <ShieldAlert className="w-8 h-8 text-amber-500 mb-2" />
-                <h4 className="font-mono text-xs font-semibold text-white uppercase tracking-wider">No Calibration Bounding Boxes Image</h4>
-                <p className="text-[10px] text-gray-400 mt-1 max-w-[240px]">
+                <h4 className="font-mono text-xs font-semibold text-text-primary uppercase tracking-wider">No Calibration Bounding Boxes Image</h4>
+                <p className="text-[10px] text-text-disabled mt-1 max-w-[240px]">
                   Calibrate the camera or upload a baseline image first to detect target corners and AprilTags.
                 </p>
               </div>
@@ -1156,8 +1144,8 @@ export default function LiveTargetView({
         {activeTab === "rectified" && (rectifiedError || !imgLoaded) && (
           <div className="flex flex-col items-center justify-center p-6 text-center" style={{ width: dimensions.width, height: dimensions.height }}>
             <ShieldAlert className="w-8 h-8 text-amber-500 mb-2" />
-            <h4 className="font-mono text-xs font-semibold text-white uppercase tracking-wider">No Adjusted View</h4>
-            <p className="text-[10px] text-gray-400 mt-1 max-w-[240px]">
+            <h4 className="font-mono text-xs font-semibold text-text-primary uppercase tracking-wider">No Adjusted View</h4>
+            <p className="text-[10px] text-text-disabled mt-1 max-w-[240px]">
               Calibrate the target or run detection to generate the flat perspective-rectified view.
             </p>
           </div>
@@ -1176,8 +1164,8 @@ export default function LiveTargetView({
             ) : (
               <div className="flex flex-col items-center justify-center p-6 text-center">
                 <ShieldAlert className="w-8 h-8 text-amber-500 mb-2" />
-                <h4 className="font-mono text-xs font-semibold text-white uppercase tracking-wider">No Alignment Frame</h4>
-                <p className="text-[10px] text-gray-400 mt-1 max-w-[240px]">
+                <h4 className="font-mono text-xs font-semibold text-text-primary uppercase tracking-wider">No Alignment Frame</h4>
+                <p className="text-[10px] text-text-disabled mt-1 max-w-[240px]">
                   Trigger a shot or run impact analysis to generate the ORB alignment view.
                 </p>
               </div>
@@ -1198,8 +1186,8 @@ export default function LiveTargetView({
             ) : (
               <div className="flex flex-col items-center justify-center p-6 text-center">
                 <ShieldAlert className="w-8 h-8 text-amber-500 mb-2" />
-                <h4 className="font-mono text-xs font-semibold text-white uppercase tracking-wider">No Difference Map</h4>
-                <p className="text-[10px] text-gray-400 mt-1 max-w-[240px]">
+                <h4 className="font-mono text-xs font-semibold text-text-primary uppercase tracking-wider">No Difference Map</h4>
+                <p className="text-[10px] text-text-disabled mt-1 max-w-[240px]">
                   Trigger a shot or run impact analysis to generate the binary diff view.
                 </p>
               </div>
@@ -1210,15 +1198,15 @@ export default function LiveTargetView({
         {(activeTab === "markings" || activeTab === "virtual") && !baselineUrl && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 backdrop-blur-sm p-6 text-center">
             <ShieldAlert className="w-10 h-10 text-amber-500 mb-3" />
-            <h4 className="font-mono text-sm font-semibold text-white uppercase tracking-wider">Baseline Required</h4>
-            <p className="text-xs text-gray-400 mt-1 max-w-[280px]">
+            <h4 className="font-mono text-sm font-semibold text-text-primary uppercase tracking-wider">Baseline Required</h4>
+            <p className="text-xs text-text-disabled mt-1 max-w-[280px]">
               Upload a baseline camera frame image first to calibrate the camera differencing engine.
             </p>
           </div>
         )}
       </div>
 
-      <div className="w-full flex justify-between items-center text-[10px] text-gray-500 font-mono mt-4">
+      <div className="w-full flex justify-between items-center text-[10px] text-text-disabled font-mono mt-4">
         <span>RESOLUTION: {imageRef.current ? `${imageRef.current.naturalWidth}x${imageRef.current.naturalHeight}px` : "N/A"}</span>
         <span>SCALE: {imageRef.current ? `${(scaleRef.current * 100).toFixed(1)}%` : "1:1"}</span>
       </div>

@@ -224,7 +224,13 @@ class CVEngine:
 
         # Step 6: Find contours
         contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        
+
+        # Invalidate the verifier's per-image cache: its key is id(img), and a freshly allocated
+        # frame can reuse the previous frame's memory address, silently matching candidates
+        # against the PREVIOUS capture's YOLO boxes (intermittent missed/phantom detections).
+        from app.services.ai_verifier import ai_verifier
+        ai_verifier.reset_cache()
+
         new_holes = []
 
         # Determine SAHI settings for this run

@@ -249,7 +249,7 @@ export default function OverviewCards({
       value: activeSession ? `${validShots.length}/${activeSession.bullets_per_drill || 0}` : "0",
       description: "Confirmed bullet impacts",
       icon: Target,
-      colorClass: "text-emerald-400",
+      colorClass: "text-success-val",
       glowColor: "rgba(16, 185, 129, 0.2)"
     },
     {
@@ -257,7 +257,7 @@ export default function OverviewCards({
       value: missedShots,
       description: "Impacts outside scoring applications",
       icon: AlertCircle,
-      colorClass: "text-red-400",
+      colorClass: "text-error-val",
       glowColor: "rgba(239, 68, 68, 0.2)"
     },
     {
@@ -265,7 +265,7 @@ export default function OverviewCards({
       value: groupingMm > 0 ? `${groupingInches.toFixed(2)}"` : "N/A",
       description: groupingMm > 0 ? `${groupingMm.toFixed(1)} mm spread` : "Requires >= 2 shots",
       icon: Crosshair,
-      colorClass: "text-blue-400",
+      colorClass: "text-info-val",
       glowColor: "rgba(59, 130, 246, 0.2)"
     },
     {
@@ -273,7 +273,7 @@ export default function OverviewCards({
       value: `${totalScore.toFixed(1)} pts`,
       description: "Accumulated application points",
       icon: Award,
-      colorClass: "text-amber-400",
+      colorClass: "text-warning-val",
       glowColor: "rgba(245, 158, 11, 0.2)"
     }
   ];
@@ -284,7 +284,7 @@ export default function OverviewCards({
       value: activeSession ? `${statistics.total_shots}/${activeSession.bullets_per_drill || 0}` : "0",
       description: "Validated bullet impacts",
       icon: Target,
-      colorClass: "text-emerald-400",
+      colorClass: "text-success-val",
       glowColor: "rgba(16, 185, 129, 0.2)"
     },
     {
@@ -292,7 +292,7 @@ export default function OverviewCards({
       value: formatTime(statistics.last_shot_time),
       description: activeSession ? "Live session timeline" : "No active recordings",
       icon: Clock,
-      colorClass: "text-blue-400",
+      colorClass: "text-info-val",
       glowColor: "rgba(59, 130, 246, 0.2)"
     },
     {
@@ -302,7 +302,7 @@ export default function OverviewCards({
         ? `${activeSession.target_type.split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")}${activeSession.session_range ? ` • ${activeSession.session_range}` : ""}${activeSession.drill_type ? ` • ${activeSession.drill_type.charAt(0).toUpperCase() + activeSession.drill_type.slice(1)}` : ""}`
         : "Start a session to capture",
       icon: Shield,
-      colorClass: "text-amber-400",
+      colorClass: "text-warning-val",
       glowColor: "rgba(245, 158, 11, 0.2)"
     },
     {
@@ -310,7 +310,7 @@ export default function OverviewCards({
       value: statistics.camera_status.toUpperCase(),
       description: "Fixed mounted camera feed",
       icon: Camera,
-      colorClass: statistics.camera_status === "online" ? "text-emerald-400" : "text-red-400",
+      colorClass: statistics.camera_status === "online" ? "text-success-val" : "text-error-val",
       glowColor: statistics.camera_status === "online" ? "rgba(16, 185, 129, 0.2)" : "rgba(239, 68, 68, 0.2)"
     }
   ];
@@ -326,25 +326,25 @@ export default function OverviewCards({
         return (
           <div
             key={idx}
-            className="glass-panel p-5 relative overflow-hidden group transition-all duration-300 hover:-translate-y-1 hover:border-white/15 cursor-pointer"
+            className="glass-panel p-5 relative overflow-hidden group transition-all duration-300 hover:-translate-y-1 hover:border-border-custom cursor-pointer"
             style={{
               boxShadow: `0 8px 32px 0 rgba(0, 0, 0, 0.25), 0 0 10px ${card.glowColor}`
             }}
           >
             {/* Hover reflection */}
-            <div className="absolute top-0 right-0 w-32 h-32 bg-white/2 rounded-full blur-2xl -mr-8 -mt-8 transition-transform group-hover:scale-125 duration-500" />
+            <div className="absolute top-0 right-0 w-32 h-32 bg-alternate rounded-full blur-2xl -mr-8 -mt-8 transition-transform group-hover:scale-125 duration-500" />
             
             <div className="flex justify-between items-start">
               <div>
-                <p className="text-xs text-gray-400 font-medium tracking-wide uppercase">{card.title}</p>
+                <p className="text-xs text-text-disabled font-medium tracking-wide uppercase">{card.title}</p>
                 <h3 className="text-2xl font-bold font-mono tracking-tight mt-1.5">{card.value}</h3>
               </div>
-              <div className={`p-2.5 rounded-lg bg-white/3 border border-white/5 ${card.colorClass}`}>
+              <div className={`p-2.5 rounded-lg bg-alternate border border-divider-custom ${card.colorClass}`}>
                 <Icon className="w-5 h-5" />
               </div>
             </div>
             
-            <p className="text-xs text-gray-500 mt-3 font-medium">{card.description}</p>
+            <p className="text-xs text-text-disabled mt-3 font-medium">{card.description}</p>
           </div>
         );
       })}

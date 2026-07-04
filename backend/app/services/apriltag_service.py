@@ -200,27 +200,75 @@ def _aruco_to_tags(corners, ids) -> list:
     return tags
 
 
+def _marker_area(corners: np.ndarray) -> float:
+    return float(cv2.contourArea(corners.reshape(-1, 1, 2).astype(np.float32)))
+
+
+def _clean_tags(tags: list, frame_area: float) -> list:
+    """Remove noise/false-positive detections that wreck paper recovery:
+      * drop markers that are tiny relative to the frame (texture/grain false hits), and
+      * collapse duplicate IDs (e.g. the spurious second 'ID 24') to a single marker,
+        keeping the largest-area instance (the real printed tag).
+    """
+    min_area = max(120.0, frame_area * 2e-5)
+    by_id: dict = {}
+    for t in tags:
+        area = _marker_area(t["corners"])
+        if area < min_area:
+            continue
+        prev = by_id.get(t["id"])
+        if prev is None or area > _marker_area(prev["corners"]):
+            by_id[t["id"]] = t
+    return list(by_id.values())
+
+
+def _detect_markers_for_dict(detector, passes: list, frame_area: float) -> list:
+    """Run one ArUco/AprilTag dictionary across all image passes (native + CLAHE + 2x upscale)
+    and return the best cleaned set of distinct markers found for that single dictionary."""
+    dict_best: list = []
+    for scale, img in passes:
+        try:
+            corners, ids, _ = detector.detectMarkers(img)
+        except Exception as e:
+            logger.debug(f"ArUco detectMarkers failed (scale {scale}): {e}")
+            continue
+        tags = _aruco_to_tags(corners, ids)
+        if scale != 1.0:
+            for t in tags:
+                t["corners"] = t["corners"] / scale
+                t["center"] = t["center"] / scale
+        tags = _clean_tags(tags, frame_area)
+        if len(tags) > len(dict_best):
+            dict_best = tags
+        if len(dict_best) >= 4:
+            break
+    return dict_best
+
+
 def _detect_tags_opencv(gray: np.ndarray) -> list:
     if not _OPENCV_AVAILABLE:
         return []
-    # Try both the raw grayscale and a contrast-enhanced version — CLAHE helps on dim /
-    # cardboard-mounted targets but can occasionally hurt, so we keep whichever finds more.
+    frame_area = float(gray.shape[0] * gray.shape[1])
     clahe = cv2.createCLAHE(clipLimit=CLAHE_CLIP_LIMIT, tileGridSize=(8, 8))
-    variants = [gray, clahe.apply(gray)]
+    eq = clahe.apply(gray)
+    # 2x upscale recovers small/distant tags; corners are rescaled back in _detect_markers_for_dict.
+    h, w = gray.shape[:2]
+    up = cv2.resize(gray, (w * 2, h * 2), interpolation=cv2.INTER_CUBIC)
+    passes = [(1.0, gray), (1.0, eq), (2.0, up), (2.0, clahe.apply(up))]
+
+    # Evaluate dictionaries in priority order (AprilTag 36h11 first). Crucially we do NOT merge
+    # results across dictionaries — that is exactly what produced the bogus mixed IDs like
+    # [0, 24, 24]. A single dictionary that yields >=3 distinct, decently-sized markers is a
+    # coherent result and wins outright; lower-priority dicts are only consulted if it doesn't.
     best: list = []
     for dict_id in _OPENCV_TAG_DICTS:
-        detector = _get_opencv_detector(dict_id)
-        for img in variants:
-            try:
-                corners, ids, _ = detector.detectMarkers(img)
-            except Exception as e:
-                logger.debug(f"OpenCV ArUco detect failed for dict {dict_id}: {e}")
-                continue
-            tags = _aruco_to_tags(corners, ids)
-            if len(tags) > len(best):
-                best = tags
-            if len(best) >= 4:
-                return best  # Found all four corners; done.
+        dict_best = _detect_markers_for_dict(_get_opencv_detector(dict_id), passes, frame_area)
+        if len(dict_best) >= 4:
+            return dict_best
+        if len(dict_best) >= 3:
+            best = dict_best  # strong candidate; keep scanning only for a full 4-tag dict
+        elif len(dict_best) > len(best):
+            best = dict_best
     return best
 
 
@@ -395,6 +443,69 @@ def warp_to_a4(image: np.ndarray, corners: np.ndarray) -> np.ndarray:
                                 flags=cv2.INTER_LINEAR,
                                 borderMode=cv2.BORDER_CONSTANT,
                                 borderValue=255)
+
+
+# ---------------------------------------------------------------------------
+# Live diagnostic overlay ("Live Tag Feed")
+# ---------------------------------------------------------------------------
+
+def annotate_frame_with_tags(image: np.ndarray) -> Tuple[np.ndarray, dict]:
+    """Draw the detected AprilTag/ArUco markers and the recovered paper quad onto a copy of
+    `image`, exactly as the calibration pipeline sees them. Used by the live "Tag Feed" so the
+    operator can tell at a glance whether the problem is the tags (none/too few detected) or the
+    backend (tags found but paper recovery / warp wrong).
+
+    Returns (annotated_bgr, info) where info has tag_count, tag_ids and paper_ok.
+    """
+    annotated = image.copy()
+    info = {"tag_count": 0, "tag_ids": [], "paper_ok": False}
+    try:
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        tags = detect_tags(gray)
+    except Exception as e:  # pragma: no cover - defensive
+        logger.warning(f"Tag feed detection failed: {e}")
+        tags = []
+
+    info["tag_count"] = len(tags)
+    info["tag_ids"] = [int(t["id"]) for t in tags]
+
+    # Per-tag overlay: corner polygon (green), center (orange), id label (yellow).
+    for t in tags:
+        corners = t["corners"].astype(np.int32)
+        cv2.polylines(annotated, [corners.reshape(-1, 1, 2)], True, (0, 255, 0), 2, cv2.LINE_AA)
+        cx, cy = int(t["center"][0]), int(t["center"][1])
+        cv2.circle(annotated, (cx, cy), 5, (0, 165, 255), -1, cv2.LINE_AA)
+        cv2.putText(annotated, f"ID {t['id']}", (cx + 8, cy - 8),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2, cv2.LINE_AA)
+
+    # Recovered paper quad (magenta) — the exact region that will be warped to the baseline.
+    if len(tags) >= TAG_MIN_COUNT:
+        try:
+            paper = recover_paper_corners(tags, image, margin_factor=0.0, auto_margin=True)
+            if paper is not None:
+                pts = paper.astype(np.int32).reshape(-1, 1, 2)
+                cv2.polylines(annotated, [pts], True, (255, 0, 255), 2, cv2.LINE_AA)
+                for label, (px, py) in zip(["TL", "TR", "BR", "BL"], paper.astype(int)):
+                    cv2.putText(annotated, label, (int(px), int(py)),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 255), 2, cv2.LINE_AA)
+                info["paper_ok"] = True
+        except Exception as e:
+            logger.debug(f"Tag feed paper recovery failed: {e}")
+
+    # Status banner.
+    if info["paper_ok"]:
+        status, color = f"TAGS: {len(tags)}  PAPER LOCKED - CALIBRATION READY", (0, 255, 0)
+    elif len(tags) > 0:
+        status, color = f"TAGS: {len(tags)} (NEED >= {TAG_MIN_COUNT}) - WILL CENTER-CROP", (0, 165, 255)
+    else:
+        status, color = "NO TAGS DETECTED - WILL CENTER-CROP FALLBACK", (0, 0, 255)
+
+    h, w = annotated.shape[:2]
+    cv2.rectangle(annotated, (0, 0), (w, 44), (0, 0, 0), -1)
+    cv2.putText(annotated, status, (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2, cv2.LINE_AA)
+    cv2.putText(annotated, "LIVE TAG FEED", (12, h - 14),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 255), 1, cv2.LINE_AA)
+    return annotated, info
 
 
 # ---------------------------------------------------------------------------

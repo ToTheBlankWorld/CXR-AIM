@@ -9,7 +9,7 @@ from datetime import datetime
 from app.core.config import settings
 from app.services.cv_engine import cv_engine
 from app.services.ws_manager import ws_manager
-from app.services.apriltag_service import apriltag_service, A4_W, A4_H
+from app.services.apriltag_service import apriltag_service, annotate_frame_with_tags, A4_W, A4_H
 from app.models import models
 from app.core.database import AsyncSessionLocal
 from sqlalchemy import select, func
@@ -177,6 +177,36 @@ class CameraService:
                 
             ret, jpeg = cv2.imencode('.jpg', preview_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
             return jpeg.tobytes() if ret else None
+
+    def get_tag_feed_jpeg(self) -> Optional[bytes]:
+        """Returns the latest live frame with AprilTag/paper-quad detection drawn on top, as a
+        JPEG. Powers the diagnostic 'Live Tag Feed' so the operator can see exactly what the
+        calibration detector sees (which tags, their IDs, and the recovered paper region)."""
+        with self.lock:
+            if self.current_frame is None:
+                return None
+            frame = self.current_frame.copy()
+        try:
+            annotated, _ = annotate_frame_with_tags(frame)
+        except Exception as e:
+            logger.warning(f"Tag feed annotation failed, streaming raw frame: {e}")
+            annotated = frame
+        ret, jpeg = cv2.imencode('.jpg', annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
+        return jpeg.tobytes() if ret else None
+
+    def get_tag_debug_info(self) -> dict:
+        """Lightweight JSON snapshot of the current tag detection state (count + ids)."""
+        with self.lock:
+            if self.current_frame is None:
+                return {"camera": False, "tag_count": 0, "tag_ids": [], "paper_ok": False}
+            frame = self.current_frame.copy()
+        try:
+            _, info = annotate_frame_with_tags(frame)
+            info["camera"] = True
+            return info
+        except Exception as e:
+            logger.warning(f"Tag debug info failed: {e}")
+            return {"camera": True, "tag_count": 0, "tag_ids": [], "paper_ok": False}
 
     def _find_paper_contour(self, img: np.ndarray) -> Optional[np.ndarray]:
         try:
@@ -413,16 +443,23 @@ class CameraService:
         return file_path
 
     def rectify_frame(self, img: np.ndarray) -> np.ndarray:
+        # CRITICAL: use the SAME homography that produced the baseline so the before/after
+        # frames are pixel-aligned. The camera is fixed, so the baseline's warp applies to
+        # every later frame. Re-detecting tags per-frame (as this used to do) can pick a
+        # different corner order / tag subset and rotate the warp — which makes differencing
+        # flag the entire target as changed and spawn dozens of phantom "shots".
+        with self.lock:
+            M = self.homography_matrix
+        if M is not None:
+            return cv2.warpPerspective(img, M, (1000, 1000), flags=cv2.INTER_LANCZOS4)
+
+        # Uncalibrated fallback only: no stored homography yet, so derive one from this frame.
         try:
             warped, corners, tags = apriltag_service.detect_and_warp(img)
             if warped is not None and len(tags) >= 3:
                 return cv2.resize(warped, (1000, 1000), interpolation=cv2.INTER_LANCZOS4)
         except Exception as e:
             logger.warning(f"AprilTag rectification failed: {e}")
-        with self.lock:
-            M = self.homography_matrix
-        if M is not None:
-            return cv2.warpPerspective(img, M, (1000, 1000), flags=cv2.INTER_LANCZOS4)
         warped, _ = self.rectify_target_paper(img)
         return warped
 

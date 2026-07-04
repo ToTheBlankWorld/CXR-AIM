@@ -48,9 +48,9 @@ interface TargetPreviewProps {
 export default function TargetPreview({ target, className = "" }: TargetPreviewProps) {
   if (!target) {
     return (
-      <div className={`flex flex-col items-center justify-center bg-white/2 border border-dashed border-white/5 rounded-lg p-6 ${className}`}>
-        <ImageOff className="w-8 h-8 text-gray-600 mb-2" />
-        <p className="text-xs font-mono text-gray-500">No Target Selected</p>
+      <div className={`flex flex-col items-center justify-center bg-alternate border border-dashed border-divider-custom rounded-lg p-6 ${className}`}>
+        <ImageOff className="w-8 h-8 text-text-secondary mb-2" />
+        <p className="text-xs font-mono text-text-disabled">No Target Selected</p>
       </div>
     );
   }
@@ -62,7 +62,7 @@ export default function TargetPreview({ target, className = "" }: TargetPreviewP
       : `${BACKEND_URL}${target.preview_url}`;
       
     return (
-      <div className={`relative bg-white/2 border border-white/10 rounded-lg overflow-hidden flex items-center justify-center p-2 ${className}`}>
+      <div className={`relative bg-alternate border border-border-custom rounded-lg overflow-hidden flex items-center justify-center p-2 ${className}`}>
         <img
           src={imageUrl}
           alt={`${target.name} Preview`}
@@ -83,7 +83,7 @@ export default function TargetPreview({ target, className = "" }: TargetPreviewP
 
   // Handle no-image case (draw concentric rings dynamically via SVG)
   return (
-    <div className={`bg-white/2 border border-white/10 rounded-lg flex items-center justify-center ${className}`}>
+    <div className={`bg-alternate border border-border-custom rounded-lg flex items-center justify-center ${className}`}>
       <SVGPreview target={target} />
     </div>
   );
@@ -98,7 +98,7 @@ function SVGPreview({ target }: { target: TargetDefinition }) {
       <div className="flex flex-col items-center justify-center w-full h-full p-4 font-mono">
         <svg
           viewBox={`0 0 ${w} ${h}`}
-          className="w-full h-full max-w-[180px] max-h-[180px] text-gray-400"
+          className="w-full h-full max-w-[180px] max-h-[180px] text-text-disabled"
         >
           {/* White background sheet */}
           <rect x="0" y="0" width={w} height={h} fill="#ffffff" stroke="#cccccc" strokeWidth={2} rx={4} />
@@ -139,9 +139,9 @@ function SVGPreview({ target }: { target: TargetDefinition }) {
         </svg>
         
         {/* Target details footer overlay */}
-        <div className="mt-2 text-center text-[10px] leading-tight text-gray-400">
-          <p className="font-bold text-white uppercase text-[9px]">{target.name}</p>
-          <p className="text-[8px] text-gray-500 mt-0.5">{target.width_mm}x{target.height_mm} mm (Rectangular)</p>
+        <div className="mt-2 text-center text-[10px] leading-tight text-text-disabled">
+          <p className="font-bold text-text-primary uppercase text-[9px]">{target.name}</p>
+          <p className="text-[8px] text-text-disabled mt-0.5">{target.width_mm}x{target.height_mm} mm (Rectangular)</p>
         </div>
       </div>
     );
@@ -165,7 +165,7 @@ function SVGPreview({ target }: { target: TargetDefinition }) {
     <div className="flex flex-col items-center justify-center w-full h-full p-4 font-mono">
       <svg
         viewBox={`0 0 ${size} ${size}`}
-        className="w-full h-full max-w-[180px] max-h-[180px] text-gray-400"
+        className="w-full h-full max-w-[180px] max-h-[180px] text-text-disabled"
       >
         {/* White background sheet */}
         <rect x="0" y="0" width={size} height={size} fill="#ffffff" rx={4} />
@@ -197,9 +197,9 @@ function SVGPreview({ target }: { target: TargetDefinition }) {
       </svg>
       
       {/* Target details footer overlay */}
-      <div className="mt-2 text-center text-[10px] leading-tight text-gray-400">
-        <p className="font-bold text-white uppercase text-[9px]">{target.name}</p>
-        <p className="text-[8px] text-gray-500 mt-0.5">{target.width_mm}x{target.height_mm} mm</p>
+      <div className="mt-2 text-center text-[10px] leading-tight text-text-disabled">
+        <p className="font-bold text-text-primary uppercase text-[9px]">{target.name}</p>
+        <p className="text-[8px] text-text-disabled mt-0.5">{target.width_mm}x{target.height_mm} mm</p>
       </div>
     </div>
   );

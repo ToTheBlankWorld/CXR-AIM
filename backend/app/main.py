@@ -14,6 +14,7 @@ from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select, update, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -87,10 +88,10 @@ async def check_and_reload_active_model(db: AsyncSession):
         if active_model and os.path.exists(active_model.model_path):
             if ai_verifier.model_path != active_model.model_path:
                 logger.info(f"Model version change detected in database. Reloading verifier with: {active_model.model_path}")
-                ai_verifier.load_model(active_model.model_path)
+                await run_in_threadpool(ai_verifier.load_model, active_model.model_path)
         elif not active_model and ai_verifier.model_path != "yolov8s.pt":
             logger.info("No active model found in DB, resetting verifier to default yolov8s.pt")
-            ai_verifier.load_model("yolov8s.pt")
+            await run_in_threadpool(ai_verifier.load_model, "yolov8s.pt")
     except Exception as e:
         logger.error(f"Failed to check and reload active model: {e}")
 
@@ -287,7 +288,7 @@ async def detect_zones(session_id: str, db: AsyncSession = Depends(get_db)):
         baseline_path = os.path.join(settings.UPLOAD_DIR, os.path.basename(baseline_path))
 
     target = scoring_service.load_target(getattr(session, "target_type", None))
-    fit = zone_geometry.compute_geometry_homography(baseline_path, target)
+    fit = await run_in_threadpool(zone_geometry.compute_geometry_homography, baseline_path, target)
 
     # Persist (or clear) the fitted homography for this session.
     session.geometry_homography_json = fit["geometry_homography_mm"] if fit["success"] else None
@@ -302,7 +303,8 @@ async def detect_zones(session_id: str, db: AsyncSession = Depends(get_db)):
     # Refresh the calibration/homography diagnostic view with the aligned zones.
     try:
         debug_path = os.path.join(settings.UPLOAD_DIR, f"debug_calibration_{session_id}.jpg")
-        scoring_service.generate_calibration_debug_image(
+        await run_in_threadpool(
+            scoring_service.generate_calibration_debug_image,
             baseline_path, debug_path, target, geometry_homography_mm=session.geometry_homography_json
         )
     except Exception as e:
@@ -466,8 +468,9 @@ async def run_detection(
     )
     shot_sequence_counter = current_count_result.scalar() or 0
 
-    # 5. Run CV Engine Detection
-    new_hole_detections = cv_engine.detect_holes(
+    # 5. Run CV Engine Detection (threadpool: ORB + YOLO are CPU-heavy and must not block the event loop)
+    new_hole_detections = await run_in_threadpool(
+        cv_engine.detect_holes,
         baseline_path=baseline_path,
         current_path=capture_image.file_path,
         existing_shots=existing_shots
@@ -762,6 +765,38 @@ async def get_camera_stream():
     return StreamingResponse(gen_camera_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
+def gen_tag_frames():
+    """Diagnostic stream: live frames with AprilTag/paper-quad detection drawn on top."""
+    while True:
+        time.sleep(0.06)  # tag detection is heavier than a plain frame -> ~16 FPS
+        frame = camera_service.get_tag_feed_jpeg()
+        if frame is not None:
+            yield (b'--frame\r\n'
+                   b'Content-Type: image/jpeg\r\n\r\n' + frame + b'\r\n')
+        else:
+            placeholder = np.zeros((480, 640, 3), dtype=np.uint8)
+            cv2.putText(placeholder, "AWAITING CAMERA CONNECT...", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+            ret, jpeg = cv2.imencode('.jpg', placeholder)
+            if ret:
+                yield (b'--frame\r\n'
+                       b'Content-Type: image/jpeg\r\n\r\n' + jpeg.tobytes() + b'\r\n')
+
+
+@app.get("/camera/tag_stream")
+@app.get(f"{settings.API_V1_STR}/camera/tag_stream")
+async def get_tag_stream():
+    """Live diagnostic 'Tag Feed' — the camera feed annotated with detected AprilTags and the
+    recovered paper quad, so the operator can tell if tag detection (not the camera) is failing."""
+    return StreamingResponse(gen_tag_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.get("/camera/tag_debug")
+@app.get(f"{settings.API_V1_STR}/camera/tag_debug")
+async def get_tag_debug():
+    """JSON snapshot of the current tag detection state (count + ids + whether paper locked)."""
+    return camera_service.get_tag_debug_info()
+
+
 @app.post("/camera/connect")
 @app.post(f"{settings.API_V1_STR}/camera/connect")
 async def camera_connect(source: str = "0", session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
@@ -906,7 +941,7 @@ async def camera_calibrate(session_id: Optional[str] = None, bypass_apriltag: bo
         session_id = session.id
     if not camera_service.is_running or camera_service.current_frame is None:
         raise HTTPException(status_code=400, detail="Camera is not connected or streaming.")
-    success = camera_service.calibrate_homography(session_id)
+    success = await run_in_threadpool(camera_service.calibrate_homography, session_id)
     if not success:
         raise HTTPException(status_code=400, detail="Calibration failed — ensure the target and AprilTags are visible.")
     return {"success": True, "method": camera_service.calibration_method}
@@ -944,12 +979,31 @@ async def capture_before_fire(session_id: Optional[str] = None, db: AsyncSession
     if not camera_service.is_running or camera_service.current_frame is None:
         raise HTTPException(status_code=400, detail="Camera is not connected or streaming.")
 
-    # Always calibrate homography on Before Fire to calculate a fresh homography matrix for the current session/target position
-    success = camera_service.calibrate_homography(session_id)
+    # Snapshot any existing good calibration so a transient fresh-calibration failure can't
+    # clobber it with the center-crop fallback (the cause of the partial "only the down part"
+    # baseline). We re-calibrate on Before Fire to track target movement, but a degraded
+    # fallback result is rejected in favour of the prior real (AprilTag/contour) homography.
+    prev_method = camera_service.calibration_method
+    prev_M = camera_service.homography_matrix
+    prev_session = camera_service.active_session_id
+
+    success = await run_in_threadpool(camera_service.calibrate_homography, session_id)
     if not success:
         raise HTTPException(status_code=400, detail="Failed to calibrate target baseline. Ensure target paper is in frame.")
 
-    rectified = camera_service.capture_before_fire(session_id)
+    if (camera_service.calibration_method == "fallback_crop"
+            and prev_method in ("apriltag", "paper")
+            and prev_session == session_id
+            and prev_M is not None):
+        with camera_service.lock:
+            camera_service.homography_matrix = prev_M
+            camera_service.calibration_method = prev_method
+        logger.warning(
+            "Before Fire: fresh calibration degraded to center-crop; kept prior "
+            f"'{prev_method}' homography for session {session_id} instead."
+        )
+
+    rectified = await run_in_threadpool(camera_service.capture_before_fire, session_id)
     if rectified is None:
         raise HTTPException(status_code=400, detail="Failed to capture reference image before fire.")
 
@@ -998,7 +1052,10 @@ async def capture_before_fire(session_id: Optional[str] = None, db: AsyncSession
     try:
         target = scoring_service.load_target(getattr(session, "target_type", None))
         debug_path = os.path.join(settings.UPLOAD_DIR, f"debug_calibration_{session_id}.jpg")
-        scoring_service.generate_calibration_debug_image(file_path, debug_path, target, geometry_homography_mm=None)
+        await run_in_threadpool(
+            scoring_service.generate_calibration_debug_image,
+            file_path, debug_path, target, geometry_homography_mm=None
+        )
     except Exception as e:
         logger.warning(f"Calibration debug generation failed: {e}")
 
@@ -1064,11 +1121,11 @@ async def capture_after_fire(session_id: Optional[str] = None, db: AsyncSession 
     with camera_service.lock:
         frame = camera_service.current_frame.copy()
 
-    rectified_current = camera_service.rectify_frame(frame)
+    rectified_current = await run_in_threadpool(camera_service.rectify_frame, frame)
     timestamp_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S_%f")
     current_filename = f"capture_{session_id}_{timestamp_str}.jpg"
     current_path = os.path.join(settings.UPLOAD_DIR, current_filename)
-    cv2.imwrite(current_path, rectified_current, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
+    await run_in_threadpool(cv2.imwrite, current_path, rectified_current, [int(cv2.IMWRITE_JPEG_QUALITY), 100])
 
     diff_filename = f"difference_{session_id}_{timestamp_str}.jpg"
     diff_path = os.path.join(settings.UPLOAD_DIR, diff_filename)
@@ -1098,8 +1155,10 @@ async def capture_after_fire(session_id: Optional[str] = None, db: AsyncSession 
     )
     shot_sequence_counter = current_count_result.scalar() or 0
 
-    # Run detection pipeline and save difference image
-    new_hole_detections = cv_engine.detect_holes(
+    # Run detection pipeline and save difference image (threadpool: keeps the event loop
+    # responsive during ORB alignment + per-candidate YOLO inference, which can take seconds)
+    new_hole_detections = await run_in_threadpool(
+        cv_engine.detect_holes,
         baseline_path=baseline_path,
         current_path=current_path,
         existing_shots=existing_shots,
@@ -1264,8 +1323,9 @@ async def run_detect(session_id: Optional[str] = None, db: AsyncSession = Depend
     diff_filename = f"difference_{session_id}_{timestamp_str}.jpg"
     diff_path = os.path.join(settings.UPLOAD_DIR, diff_filename)
 
-    # Run detection
-    new_holes = cv_engine.detect_holes(
+    # Run detection (threadpool: CPU-heavy, must not block the event loop)
+    new_holes = await run_in_threadpool(
+        cv_engine.detect_holes,
         baseline_path=baseline_path,
         current_path=current_path,
         existing_shots=existing_shots,

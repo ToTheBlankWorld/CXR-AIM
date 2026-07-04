@@ -3,33 +3,60 @@
 // otherwise falls back dynamically to the browser's hostname.
 
 const getBackendUrl = (): string => {
+  let port = "8000";
+  if (process.env.NEXT_PUBLIC_BACKEND_URL) {
+    try {
+      const url = new URL(process.env.NEXT_PUBLIC_BACKEND_URL);
+      if (url.port) port = url.port;
+    } catch (e) {
+      // Ignore
+    }
+  }
+
   if (typeof window !== "undefined") {
     const hostname = window.location.hostname;
     // Map localhost to 127.0.0.1 to avoid IPv6 [::1] connection issues on Windows
     const targetHost = hostname === "localhost" ? "127.0.0.1" : hostname;
-    return `http://${targetHost}:8000`;
+    return `http://${targetHost}:${port}`;
   }
 
   if (process.env.NEXT_PUBLIC_BACKEND_URL) {
     return process.env.NEXT_PUBLIC_BACKEND_URL;
   }
-
-  return "http://127.0.0.1:8000";
+  
+  return `http://127.0.0.1:${port}`;
 };
 
 const getWsUrl = (backendUrl: string): string => {
+  let port = "8000";
+  if (process.env.NEXT_PUBLIC_WS_URL) {
+    try {
+      const url = new URL(process.env.NEXT_PUBLIC_WS_URL);
+      if (url.port) port = url.port;
+    } catch (e) {
+      // Ignore
+    }
+  } else if (backendUrl) {
+    try {
+      const url = new URL(backendUrl);
+      if (url.port) port = url.port;
+    } catch (e) {
+      // Ignore
+    }
+  }
+
   if (typeof window !== "undefined") {
     const hostname = window.location.hostname;
     // Map localhost to 127.0.0.1 to avoid IPv6 [::1] connection issues on Windows
     const targetHost = hostname === "localhost" ? "127.0.0.1" : hostname;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${protocol}//${targetHost}:8000`;
+    return `${protocol}//${targetHost}:${port}`;
   }
 
   if (process.env.NEXT_PUBLIC_WS_URL) {
     return process.env.NEXT_PUBLIC_WS_URL;
   }
-
+  
   // Dynamically derive WebSocket URL from Backend URL
   return backendUrl.replace(/^http:/, "ws:").replace(/^https:/, "wss:");
 };
