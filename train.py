@@ -159,8 +159,10 @@ def run_training_pipeline(epochs: int, batch: int, img_size: int, run_id: str = 
         except Exception:
             pass
 
-    # Create run loop
-    loop = asyncio.get_event_loop()
+    # Dedicated event loop for the DB status updates. asyncio.get_event_loop() is
+    # deprecated outside a running loop on Python 3.12+ and will become an error.
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
 
     if not run_id:
         # Create run in DB if running script directly
@@ -206,8 +208,6 @@ def run_training_pipeline(epochs: int, batch: int, img_size: int, run_id: str = 
         logger.info("Loading pre-trained YOLOv8s model weights...")
         model = YOLO("yolov8s.pt")
 
-        # 3. Train
-        # Save results inside backend/uploads/models/<run_name>
         # 3. Train
         # Save results inside backend/uploads/models/<run_name>
         logger.info(f"Launching YOLOv8 training loop (epochs={epochs}, batch={batch}, imgsz={img_size}, workers={workers})...")

@@ -173,7 +173,7 @@ export default function DashboardPage() {
     if (sId.endsWith("-03") || sId.endsWith("-C") || sId.endsWith("03") || sId.endsWith("C")) return "3";
     
     // Dynamic matching of trailing number/letter
-    const match = sId.match(/(\\d+|[A-Z])$/i);
+    const match = sId.match(/(\d+|[A-Z])$/i);
     if (match) {
       const val = match[1];
       if (val === "1" || val.toUpperCase() === "A") return "1";
@@ -537,7 +537,6 @@ export default function DashboardPage() {
         console.error("Failed to load target definitions:", err);
       }
     }
-    loadTargets();
 
     async function loadAiVerifierStatus() {
       try {
@@ -550,7 +549,6 @@ export default function DashboardPage() {
         console.error("Failed to load AI verifier status:", err);
       }
     }
-    loadAiVerifierStatus();
 
     async function initSession() {
       addLog("Initializing Shooting Target Analysis Platform...");
@@ -572,9 +570,30 @@ export default function DashboardPage() {
         console.error("Session init failed:", error);
       }
     }
-    initSession();
-    
+    // The backend can take 30-60s on a cold start (torch + YOLO model load). Poll its
+    // health endpoint until it responds instead of firing every initial fetch once into
+    // a dead server and leaving the dashboard empty until a manual refresh.
+    let cancelled = false;
+    async function bootstrap() {
+      for (let attempt = 0; attempt < 60 && !cancelled; attempt++) {
+        try {
+          const res = await fetch(`${BACKEND_URL}/api/v1/health`);
+          if (res.ok) break;
+        } catch {
+          if (attempt === 0) addLog("Backend not reachable yet — waiting for it to come online...");
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      if (cancelled) return;
+      loadTargets();
+      loadAiVerifierStatus();
+      checkCameraStatus();
+      initSession();
+    }
+    bootstrap();
+
     return () => {
+      cancelled = true;
       if (wsRef.current) wsRef.current.close();
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
     };
@@ -666,7 +685,7 @@ export default function DashboardPage() {
           } else if (payload.event === "BASELINE_UPLOADED") {
             setBaselineUrl(withCacheBuster(payload.data.file_path));
             setCurrentFrameUrl(null);
-            if (payload.data.method === "fallback") {
+            if (typeof payload.data.method === "string" && payload.data.method.startsWith("fallback")) {
               addLog("⚠️ LIVE TELEMETRY: Baseline updated via fallback center-crop (corners not detected).");
               notify("info", "Baseline Captured", "Center-crop fallback — add AprilTags for accurate zones.");
             } else {
@@ -1223,7 +1242,7 @@ export default function DashboardPage() {
         const data = await res.json();
         setBaselineUrl(withCacheBuster(data.file_path));
         setCurrentFrameUrl(null);
-        if (data.method === "fallback") {
+        if (typeof data.method === "string" && data.method.startsWith("fallback")) {
           addLog("⚠️ Calibration completed using fallback center-crop. (Paper corners not detected. Check lighting/contrast).");
         } else {
           addLog("Target calibration completed. Perspective rectified to 1000x1000 pixels.");
@@ -1249,7 +1268,7 @@ export default function DashboardPage() {
         const data = await res.json();
         setBaselineUrl(withCacheBuster(data.file_path));
         setCurrentFrameUrl(null);
-        if (data.method === "fallback") {
+        if (typeof data.method === "string" && data.method.startsWith("fallback")) {
           addLog("📷 Pristine baseline target frame captured via fallback center-crop.");
         } else {
           addLog("📷 Pristine baseline target frame captured and registered (perspective rectified).");

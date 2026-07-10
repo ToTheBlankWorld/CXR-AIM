@@ -4,20 +4,20 @@ This report provides a telemetry breakdown of the local Pascal VOC dataset loade
 
 ## Dataset Summary Metrics
 
-- **Total Images Matched**: 218
-- **Total Hole Annotations**: 783
-- **Average Holes Per Image**: 3.59
+- **Total Images Matched**: 296
+- **Total Hole Annotations**: 1061
+- **Average Holes Per Image**: 3.58
 
 ## Data Partition Splits
 
 | Partition | Image Count | Percentage |
 | --- | --- | --- |
-| Train | 152 | 69.7% |
-| Val | 43 | 19.7% |
-| Test | 23 | 10.6% |
+| Train | 207 | 69.9% |
+| Val | 59 | 19.9% |
+| Test | 30 | 10.1% |
 
 ## Class Distributions (Class Map)
 
 | Class Name | ID | Instance Count |
 | --- | --- | --- |
-| hole | 0 | 783 |
+| hole | 0 | 1061 |

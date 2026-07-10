@@ -125,6 +125,31 @@ def create_target(data: Dict[str, Any]) -> Dict[str, Any]:
     return {"success": True, "id": target_id, "name": name, "preview_url": preview_url}
 
 
+# Templates shipped with the platform; these must never be deleted from the UI.
+BUILTIN_TARGET_IDS = {"figure_11", "figure_eleven", "issf_10m_air_rifle", "real_figure_11"}
+
+
+def delete_target(target_id: str) -> bool:
+    """Deletes a custom target config (and its preview image). Returns False if missing.
+    Raises ValueError for built-in templates."""
+    from app.core.config import settings
+
+    if target_id in BUILTIN_TARGET_IDS:
+        raise ValueError(f"'{target_id}' is a built-in target and cannot be deleted")
+    path = os.path.join(TARGETS_DIR, f"{target_id}.json")
+    if not os.path.exists(path):
+        return False
+    os.remove(path)
+    _target_cache.pop(target_id, None)
+    preview_path = os.path.join(settings.UPLOAD_DIR, f"target_preview_{target_id}.png")
+    if os.path.exists(preview_path):
+        try:
+            os.remove(preview_path)
+        except OSError as e:
+            logger.warning(f"Could not remove target preview image: {e}")
+    return True
+
+
 def warped_to_mm(x_w: float, y_w: float, target: TargetDefinition) -> tuple:
     """Linear map from 1000x1000 warped pixels to target-space millimetres."""
     x_mm = (x_w / WARPED_SIZE_PX) * target.width_mm

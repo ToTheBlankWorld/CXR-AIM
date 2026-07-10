@@ -61,12 +61,19 @@ class CameraService:
             logger.info("Camera service calibration state reset.")
 
 
-    def start_camera(self, source: str = "0") -> bool:
+    def start_camera(self, source: str = "0", width: Optional[int] = None, height: Optional[int] = None) -> bool:
+        # No explicit resolution ("native") keeps the high default so the driver
+        # negotiates its real maximum; an explicit WxH requests exactly that mode.
+        req_w = int(width) if width else 1920
+        req_h = int(height) if height else 1080
         with self.lock:
             if self.is_running:
-                if self.camera_source == source:
+                if self.camera_source == source and (req_w, req_h) == (self.requested_width, self.requested_height):
                     return True
                 self.stop_camera_unlocked()
+
+            self.requested_width = req_w
+            self.requested_height = req_h
 
             try:
                 src = int(source)
@@ -149,8 +156,14 @@ class CameraService:
 
     def _capture_loop(self):
         while self.is_running:
-            if self.cap:
-                ret, frame = self.cap.read()
+            # Snapshot the handle: stop_camera() can set self.cap = None from another
+            # thread between the check and the read, which would kill this thread.
+            cap = self.cap
+            if cap is not None:
+                try:
+                    ret, frame = cap.read()
+                except cv2.error:
+                    ret, frame = False, None
                 if ret:
                     if self.zoom_factor > 1.0:
                         h, w = frame.shape[:2]

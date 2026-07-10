@@ -1,23 +1,23 @@
 {
-    "timestamp": 1782302331.8033645,
-    "total_images": 218,
-    "total_labels": 783,
-    "average_holes_per_image": 3.591743119266055,
-    "train_count": 152,
-    "val_count": 43,
-    "test_count": 23,
+    "timestamp": 1783410770.3676744,
+    "total_images": 296,
+    "total_labels": 1061,
+    "average_holes_per_image": 3.5844594594594597,
+    "train_count": 207,
+    "val_count": 59,
+    "test_count": 30,
     "class_distribution": {
-        "hole": 783
+        "hole": 1061
     },
-    "total_raw_images": 218,
-    "total_valid_images": 218,
+    "total_raw_images": 296,
+    "total_valid_images": 296,
     "split_counts": {
-        "train": 152,
-        "val": 43,
-        "test": 23
+        "train": 207,
+        "val": 59,
+        "test": 30
     },
     "class_counts": {
-        "hole": 783,
-        "bullet_hole": 783
+        "hole": 1061,
+        "bullet_hole": 1061
     }
 }

@@ -219,6 +219,20 @@ async def create_target(target_data: dict):
         raise HTTPException(status_code=500, detail=f"Failed to write target config: {e}")
 
 
+@app.delete(f"{settings.API_V1_STR}/targets/{{target_id}}")
+async def delete_target(target_id: str):
+    """Deletes a custom target template (built-in templates are protected)."""
+    try:
+        deleted = scoring_service.delete_target(target_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to delete target config: {e}")
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Target configuration not found")
+    return {"success": True, "id": target_id}
+
+
 @app.put(f"{settings.API_V1_STR}/sessions/{{session_id}}/target", response_model=schemas.SessionResponse)
 async def update_session_target(
     session_id: str,
@@ -419,6 +433,9 @@ async def run_detection(
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
+    # Ensure verifier active model is synchronized with the DB state (matches after-fire/detect)
+    await check_and_reload_active_model(db)
+
     baseline_result = await db.execute(
         select(models.Image)
         .where(models.Image.session_id == session_id)
@@ -526,7 +543,7 @@ async def run_detection(
         # Broadcast each shot to live UI clients immediately
         await ws_manager.broadcast_to_session(session_id, {
             "event": "SHOT_DETECTED",
-            "data": shot_data.dict()
+            "data": shot_data.model_dump()
         })
 
     return {
@@ -715,9 +732,34 @@ async def delete_session(session_id: str, db: AsyncSession = Depends(get_db)):
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
+    # Collect this session's image files before the DB rows cascade away. Only the
+    # basename inside UPLOAD_DIR is ever removed, so a corrupted/absolute path in the
+    # DB can never delete anything outside the uploads folder.
+    imgs_result = await db.execute(
+        select(models.Image.file_path).where(models.Image.session_id == session_id)
+    )
+    file_names = {os.path.basename(p) for (p,) in imgs_result.all() if p}
+    file_names.add(f"baseline_{session_id}.jpg")
+    file_names.add(f"debug_calibration_{session_id}.jpg")
+
     await db.delete(session)
     await db.commit()
-    return {"success": True}
+
+    def _remove_upload_files():
+        removed = 0
+        for name in file_names:
+            path = os.path.join(settings.UPLOAD_DIR, name)
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+                    removed += 1
+            except OSError as e:
+                logger.warning(f"Could not delete session file {path}: {e}")
+        return removed
+
+    removed = await run_in_threadpool(_remove_upload_files)
+    logger.info(f"Deleted session {session_id} and removed {removed} upload files.")
+    return {"success": True, "files_removed": removed}
 
 
 # --- WebSocket Route ---
@@ -799,7 +841,13 @@ async def get_tag_debug():
 
 @app.post("/camera/connect")
 @app.post(f"{settings.API_V1_STR}/camera/connect")
-async def camera_connect(source: str = "0", session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+async def camera_connect(
+    source: str = "0",
+    session_id: Optional[str] = None,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    db: AsyncSession = Depends(get_db)
+):
     # Resolve active session or create a new one
     if not session_id:
         result = await db.execute(
@@ -818,7 +866,9 @@ async def camera_connect(source: str = "0", session_id: Optional[str] = None, db
             await db.refresh(session)
             session_id = session.id
     
-    success = camera_service.start_camera(source)
+    # Threadpool: opening a DirectShow/MSMF device can block for seconds and would
+    # otherwise freeze every request (streams, websockets) on the event loop.
+    success = await run_in_threadpool(camera_service.start_camera, source, width, height)
     if not success:
         raise HTTPException(status_code=400, detail=f"Failed to connect to camera source: {source}")
     
@@ -834,7 +884,7 @@ async def camera_connect(source: str = "0", session_id: Optional[str] = None, db
 @app.post("/camera/disconnect")
 @app.post(f"{settings.API_V1_STR}/camera/disconnect")
 async def camera_disconnect():
-    camera_service.stop_camera()
+    await run_in_threadpool(camera_service.stop_camera)
     return {"success": True}
 
 
@@ -913,8 +963,14 @@ async def update_shot(shot_id: str, update_in: schemas.ShotUpdate, db: AsyncSess
 # They are thin wrappers — detection/OpenCV/YOLO logic is unchanged.
 
 @app.post(f"{settings.API_V1_STR}/camera/start")
-async def camera_start(source: str = "0", session_id: Optional[str] = None, db: AsyncSession = Depends(get_db)):
-    return await camera_connect(source=source, session_id=session_id, db=db)
+async def camera_start(
+    source: str = "0",
+    session_id: Optional[str] = None,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    db: AsyncSession = Depends(get_db)
+):
+    return await camera_connect(source=source, session_id=session_id, width=width, height=height, db=db)
 
 
 @app.post(f"{settings.API_V1_STR}/camera/stop")
@@ -1217,7 +1273,7 @@ async def capture_after_fire(session_id: Optional[str] = None, db: AsyncSession 
         # Broadcast each shot to live UI clients immediately
         await ws_manager.broadcast_to_session(session_id, {
             "event": "SHOT_DETECTED",
-            "data": shot_data.dict()
+            "data": shot_data.model_dump()
         })
 
     baseline_filename = os.path.basename(baseline_path)
@@ -1384,7 +1440,7 @@ async def run_detect(session_id: Optional[str] = None, db: AsyncSession = Depend
         # Broadcast event
         await ws_manager.broadcast_to_session(session_id, {
             "event": "SHOT_DETECTED",
-            "data": shot_data.dict()
+            "data": shot_data.model_dump()
         })
 
     baseline_filename = os.path.basename(baseline_path)

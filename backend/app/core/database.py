@@ -1,3 +1,4 @@
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import declarative_base
 from typing import AsyncGenerator
@@ -9,6 +10,15 @@ engine = create_async_engine(
     echo=False,
     future=True
 )
+
+if engine.dialect.name == "sqlite":
+    # SQLite ships with foreign keys OFF per connection; without this, ON DELETE CASCADE
+    # never fires for raw table deletes and orphaned child rows (detections) accumulate.
+    @event.listens_for(engine.sync_engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
@@ -78,3 +88,10 @@ async def run_additive_migrations():
                         )
                     except Exception:
                         pass
+        # Purge detection rows orphaned while SQLite foreign keys were off.
+        try:
+            await conn.exec_driver_sql(
+                "DELETE FROM detections WHERE shot_id NOT IN (SELECT id FROM shots)"
+            )
+        except Exception:
+            pass
