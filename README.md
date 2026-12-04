@@ -1,84 +1,89 @@
 <div align="center">
 
-# 🎯 TARIS
+<img src="Mobile-App/Logo-Images/AppIcon.jpeg" alt="TARIS" width="140" height="140" />
 
-**Target Alignment, Registration & Impact Scoring**
+# TARIS
 
-*Sub-millimetre impact localization and real-time ballistic scoring for precision ranges.*
+### Target Alignment, Registration & Impact Scoring
 
-[![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
+**Precision range intelligence — optical capture to an explainable scorecard in under 50 ms.**
+
+`CAPTURE` → `REGISTER` → `LOCALIZE` → `SCORE` → `STREAM`
+
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Next.js](https://img.shields.io/badge/Next.js-16%20(React%2019)-black.svg?logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000.svg?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
 [![OpenCV](https://img.shields.io/badge/OpenCV-4.9%2B-5C3EE8.svg?logo=opencv&logoColor=white)](https://opencv.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![React Native](https://img.shields.io/badge/React_Native-Console-61DAFB.svg?logo=react&logoColor=white)](https://reactnative.dev/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF.svg?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![ASD-STE100](https://img.shields.io/badge/Standards-ASD--STE100%20(80%25)-F59E0B.svg)](docs/final_documentation/00_INDEX.md)
 
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20(Port%205434)-4169E1.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![React Native](https://img.shields.io/badge/React%20Native-Range%20Console-61DAFB.svg?logo=react&logoColor=white)](https://reactnative.dev/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF.svg?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Docs](https://img.shields.io/badge/Standards-ASD--STE100%20(80%25)-F59E0B.svg)](docs/final_documentation/00_INDEX.md)
-
-**Precision optics · Sub-pixel localization · Explainable scoring · Live telemetry**
+**[Quick start](#quick-start) · [Architecture](#system-architecture) · [Documentation](#documentation-suite)**
 
 </div>
 
-> **TARIS** is an industrial-grade, computer-vision-powered target analysis and ballistic scoring platform. It inspects, aligns, and grades projectile impacts on physical paper targets, translates camera coordinates into millimetre-accurate positions, evaluates official ISSF and polygonal combat scores, and streams the result to web and mobile operators in real time.
+---
+
+> **TARIS** is an industrial-grade, computer-vision-powered target analysis and ballistic scoring platform. It inspects, aligns, and grades projectile impacts on physical paper targets, translates camera coordinates into millimetre-accurate positions, evaluates official ISSF and polygonal combat scores, and streams results to web and mobile operators in real time.
 
 > [!TIP]
-> **First run?** Jump to [Quick Start](#-quick-start), launch the platform, then open the dashboard at `http://localhost:3000`.
+> **First run?** Jump to [Quick start](#quick-start), launch the platform, then open the dashboard at `http://localhost:3000`.
 
 ---
 
-## 🔎 At a Glance
+## Platform at a glance
 
 | Pillar | What TARIS delivers |
 | :--- | :--- |
-| 🎯 **Measurement** | Homography-based registration, sub-pixel centroid fusion, and millimetre-space scoring |
-| 🧠 **Perception** | Method C Hessian-curvature detection with motion and concussion compensation |
-| ⚡ **Realtime** | Per-shot evaluation in under 50 ms, broadcast over session WebSockets |
-| 🖥 **Operations** | Role-aware web console for shooters, instructors, technicians, and administrators |
-| 📱 **Mobility** | React Native and Kotlin clients for live session monitoring and lane control |
-| 🗄 **Persistence** | PostgreSQL for multi-user ranges, with automatic SQLite fallback |
+| **Measurement** | Homography-based registration, sub-pixel centroid fusion, and millimetre-space scoring |
+| **Perception** | Method C Hessian-curvature detection with motion and concussion compensation |
+| **Realtime** | Per-shot evaluation in under 50 ms, broadcast over session WebSockets |
+| **Operations** | Role-aware web console for shooters, instructors, technicians, and administrators |
+| **Mobility** | React Native and Kotlin clients for live session monitoring and lane control |
+| **Persistence** | PostgreSQL for multi-user ranges, with automatic SQLite fallback |
 
 ---
 
-## 📑 Table of Contents
+## Table of contents
 
 **Product**
-- [✨ What's New](#-whats-new)
-- [🌟 Key Features](#-key-features)
-- [🎨 Interface & Design System](#-interface--design-system)
+- [What's new](#whats-new)
+- [Key capabilities](#key-capabilities)
+- [Interface and design system](#interface-and-design-system)
 
 **Engineering**
-- [🏗 System Architecture](#-system-architecture)
-- [🔄 Session Lifecycle](#-session-lifecycle)
-- [🧠 Computer Vision Pipeline](#-modern-computer-vision-pipeline-12-stage-decoupled-engine)
-- [🗄 Dual-Database Architecture](#-dual-database-architecture)
-- [🎯 Target Profiles](#-target-profiles)
+- [System architecture](#system-architecture)
+- [Session lifecycle](#session-lifecycle)
+- [Modern computer-vision pipeline](#modern-computer-vision-pipeline)
+- [Dual-database architecture](#dual-database-architecture)
+- [Target profiles](#target-profiles)
 
 **Operations**
-- [🚀 Quick Start](#-quick-start)
-- [📷 Camera & Hardware](#-camera--hardware-specifications)
-- [🧪 Testing & Quality](#-testing--quality-verification)
-- [📂 Repository Structure](#-repository-structure)
-- [📚 Documentation Suite](#-complete-documentation-suite-asd-ste100)
-- [📄 License & Attribution](#-license--attribution)
+- [Quick start](#quick-start)
+- [Camera and hardware specifications](#camera-and-hardware-specifications)
+- [Testing and quality verification](#testing-and-quality-verification)
+- [Repository structure](#repository-structure)
+- [Documentation suite](#documentation-suite)
+- [License and attribution](#license-and-attribution)
 
 ---
 
-## ✨ What's New
+## What's new
 
 | Area | Update |
 | :--- | :--- |
-| 🪟 **Themed dialogs** | Every native `confirm`, `alert`, and `prompt` in the web console now uses one TARIS dialog host — awaitable, queued, tone-aware, keyboard accessible, and LIGHT/DARK aware. |
-| 🎨 **Theme parity** | LIGHT, DARK, and SYSTEM share a single token layer. The preference persists across sessions, and SYSTEM follows OS changes live. |
-| 📱 **Live-session mobile console** | Shot updates arrive reliably over the session WebSocket, markers redraw in warped target space, and the refreshed-photo swap is guarded. |
-| 🧭 **Role-aware shell** | One hotbar adapts the console for Shooters, Instructors, Technicians, and Administrators without duplicate pages. |
-| 🔐 **Account administration** | Administrators can approve, reject, delete, reset passwords, and pair devices from a single panel. |
+| **Themed dialogs** | Every native `confirm`, `alert`, and `prompt` in the web console now uses one TARIS dialog host — awaitable, queued, tone-aware, keyboard-accessible, and LIGHT/DARK aware. |
+| **Theme parity** | LIGHT, DARK, and SYSTEM share a single token layer. The preference persists across sessions, and SYSTEM follows OS changes live. |
+| **Live-session mobile console** | Shot updates arrive reliably over the session WebSocket, markers redraw in warped target space, and the refreshed-photo swap is guarded. |
+| **Role-aware shell** | One hotbar adapts the console for shooters, instructors, technicians, and administrators without duplicate pages. |
+| **Account administration** | Administrators can approve, reject, delete, reset passwords, and pair devices from a single panel. |
 
 ---
 
-## 🌟 Key Features
+## Key capabilities
 
-### 🎯 Vision & Scoring
+### Vision and scoring
 
 | Capability | Detail |
 | :--- | :--- |
@@ -90,7 +95,7 @@
 | **Ballistic scoring** | Grades circular ISSF targets (decimal and integer) and Figure 11 polygonal combat zones with tangential caliber line-breaking rules. |
 | **Registration modes** | Tag Homography and Force SIFT Homography are selectable live from the console header. |
 
-### 🖥 Platform & Interface
+### Platform and interface
 
 | Capability | Detail |
 | :--- | :--- |
@@ -103,17 +108,60 @@
 
 ---
 
-## 🏗 System Architecture
+## Interface and design system
+
+TARIS uses one visual language across web and mobile.
+
+### Role surfaces
+
+| Role | Primary surface | Capabilities |
+| :--- | :--- | :--- |
+| **Shooter** | Live target, shots, metrics | Personal plots, score breakdown, audio callouts |
+| **Instructor** | Session workspace, review queue | Start/stop sessions, override scores, approve shots |
+| **Technician** | Camera and target tools | Registration mode, calibration, target management |
+| **Administrator** | Admin panel | Users, approvals, passwords, devices, logs |
+
+### Dialog system
+
+The web console no longer calls browser-native dialogs. A single `DialogHost` mounted in the root layout exposes:
+
+| API | Purpose |
+| :--- | :--- |
+| `confirmDialog` | Destructive or reversible confirmations with a danger/warning tone |
+| `alertDialog` | Success, info, warning, and error notices |
+| `promptDialog` | Labelled input with password masking, defaults, and inline validation |
+
+Requests are **queued**, so overlapping actions never stack modals. Radix supplies the focus trap, Escape handling, and ARIA wiring. All colour comes from the TARIS token layer, and destructive dialogs focus **Cancel** by default.
+
+### Theme modes
+
+| Mode | Behaviour |
+| :--- | :--- |
+| **DARK** | Default TARIS range palette |
+| **LIGHT** | High-contrast daylight palette |
+| **SYSTEM** | Follows the OS preference live |
+
+The selection is stored under `taris-theme` and applied before first paint, so login, signup, and dashboard routes never flash the wrong palette.
+
+### Feedback layers
+
+- **Audio** — capture, success, neutral, and error cues for range operators.
+- **Visual** — toast stack for background events, dialogs for decisions.
+- **Tactile** — mobile haptics on capture and session transitions.
+
+---
+
+## System architecture
 
 ```mermaid
 flowchart TD
-    subgraph Hardware["🔭 Optical & Target Layer"]
+    subgraph Hardware["Optical & Target Layer"]
         CAM["Live Video Sensor<br/>(USB DirectShow / RTSP IP)"]
         TARGET["Physical Paper Target<br/>(AprilTags or Paper Quad)"]
         CAM -.->|Optical Capture| TARGET
     end
 
-    subgraph Backend["⚡ TARIS Core Backend (FastAPI :8000)"]
+    subgraph Backend["TARIS Core Backend (FastAPI :8000)"]
         CS["Camera Service<br/>(Buffer Flush & Snapshot)"]
         AP["AprilTag / SIFT Provider<br/>(Homography H)"]
         CV["Method C Engine<br/>(Hessian Curvature + Scale Field)"]
@@ -131,7 +179,7 @@ flowchart TD
         SCORE --> WS
     end
 
-    subgraph Storage["🗄 Persistence Layer"]
+    subgraph Storage["Persistence Layer"]
         PG[("PostgreSQL 16 (Docker :5434)<br/>Primary Multi-User Storage")]
         SQLITE[("SQLite (target_analysis.db)<br/>Auto-Fallback")]
         FS[("File Storage<br/>uploads/ & debug/alignment/")]
@@ -141,7 +189,7 @@ flowchart TD
         Backend --> FS
     end
 
-    subgraph Clients["🖥 Presentation Layer"]
+    subgraph Clients["Presentation Layer"]
         WEB["Next.js 16 Dashboard (:3000)<br/>React 19 / Canvas / Zustand"]
         MOB["TARIS Mobile Clients<br/>React Native / Kotlin Compose"]
 
@@ -152,7 +200,7 @@ flowchart TD
     end
 ```
 
-### 🧰 Platform Matrix
+### Platform matrix
 
 | Service | Port | Stack | Responsibility |
 | :--- | :---: | :--- | :--- |
@@ -163,16 +211,16 @@ flowchart TD
 
 ---
 
-## 🔄 Session Lifecycle
+## Session lifecycle
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant T as 🔧 Technician
-    participant W as 🖥 Web Console
-    participant B as ⚡ FastAPI Backend
-    participant C as 📷 Camera
-    participant M as 📱 Mobile Console
+    participant T as Technician
+    participant W as Web Console
+    participant B as FastAPI Backend
+    participant C as Camera
+    participant M as Mobile Console
 
     T->>W: Register target baseline
     W->>B: POST /api/v1/camera/before_fire
@@ -191,11 +239,11 @@ sequenceDiagram
 
 ---
 
-## 🚀 Quick Start
+## Quick start
 
 TARIS ships with a single-command launcher that prepares the virtual environment, verifies Docker, installs dependencies, generates the local LAN configuration, and starts every service.
 
-### ✅ Prerequisites
+### Prerequisites
 
 | Requirement | Notes |
 | :--- | :--- |
@@ -203,13 +251,13 @@ TARIS ships with a single-command launcher that prepares the virtual environment
 | [**Node.js 18+ (npm)**](https://nodejs.org/) | Next.js dashboard and React Native tooling |
 | [**Docker Desktop**](https://www.docker.com/products/docker-desktop/) | Recommended for PostgreSQL persistence |
 
-### 🧭 Launch Sequence
+### Launch sequence
 
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/Joel-GJA/TARIS.git
-   cd TARIS
+   git clone https://github.com/ToTheBlankWorld/CXR-AIM.git
+   cd CXR-AIM
    ```
 
 2. **Start the platform**
@@ -224,12 +272,12 @@ TARIS ships with a single-command launcher that prepares the virtual environment
 
    | Step | Action |
    | :---: | :--- |
-   | 🐳 | Starts Docker and boots `taris-postgres` on port `5434` |
-   | 🐍 | Creates `tarisVenv` and installs `requirements.txt` |
-   | 📦 | Runs `npm install` inside `frontend/` |
-   | 🌐 | Detects the LAN IP and writes `frontend/.env` for mobile pairing |
-   | ⚡ | Starts FastAPI on **`http://localhost:8000`** |
-   | 🖥 | Starts Next.js on **`http://localhost:3000`** |
+   | 1 | Starts Docker and boots `taris-postgres` on port `5434` |
+   | 2 | Creates `tarisVenv` and installs `requirements.txt` |
+   | 3 | Runs `npm install` inside `frontend/` |
+   | 4 | Detects the LAN IP and writes `frontend/.env` for mobile pairing |
+   | 5 | Starts FastAPI on **`http://localhost:8000`** |
+   | 6 | Starts Next.js on **`http://localhost:3000`** |
 
 4. **Open the dashboard**
 
@@ -240,52 +288,9 @@ TARIS ships with a single-command launcher that prepares the virtual environment
 
 ---
 
-## 🎨 Interface & Design System
+## Modern computer-vision pipeline
 
-TARIS uses one visual language across web and mobile.
-
-### 🧭 Role Surfaces
-
-| Role | Primary surface | Capabilities |
-| :--- | :--- | :--- |
-| 🎯 **Shooter** | Live target, shots, metrics | Personal plots, score breakdown, audio callouts |
-| 🧑‍🏫 **Instructor** | Session workspace, review queue | Start/stop sessions, override scores, approve shots |
-| 🔧 **Technician** | Camera and target tools | Registration mode, calibration, target management |
-| 🛡 **Administrator** | Admin panel | Users, approvals, passwords, devices, logs |
-
-### 🪟 Dialog System
-
-The web console no longer calls browser-native dialogs. A single `DialogHost` mounted in the root layout exposes:
-
-| API | Purpose |
-| :--- | :--- |
-| `confirmDialog` | Destructive or reversible confirmations with a danger/warning tone |
-| `alertDialog` | Success, info, warning, and error notices |
-| `promptDialog` | Labelled input with password masking, defaults, and inline validation |
-
-Requests are **queued**, so overlapping actions never stack modals. Radix supplies the focus trap, Escape handling, and ARIA wiring. All colour comes from the TARIS token layer, and destructive dialogs focus **Cancel** by default.
-
-### 🎨 Theme Modes
-
-| Mode | Behaviour |
-| :--- | :--- |
-| 🌙 **DARK** | Default TARIS range palette |
-| ☀️ **LIGHT** | High-contrast daylight palette |
-| 🖥 **SYSTEM** | Follows the OS preference live |
-
-The selection is stored under `taris-theme` and applied before first paint, so login, signup, and dashboard routes never flash the wrong palette.
-
-### 🔊 Feedback Layers
-
-- **Audio**: capture, success, neutral, and error cues for range operators.
-- **Visual**: toast stack for background events, dialogs for decisions.
-- **Tactile**: mobile haptics on capture and session transitions.
-
----
-
-## 🧠 Modern Computer Vision Pipeline (12-Stage Decoupled Engine)
-
-TARIS runs a decoupled, two-tier Directed Acyclic Graph implemented in [`backend/modules/pipeline_engine.py`](backend/modules/pipeline_engine.py).
+TARIS runs a decoupled, two-tier directed acyclic graph implemented in [`backend/modules/pipeline_engine.py`](backend/modules/pipeline_engine.py).
 
 ```mermaid
 flowchart TD
@@ -316,7 +321,7 @@ flowchart TD
 
 ---
 
-## 📚 Complete Documentation Suite (ASD-STE100)
+## Documentation suite
 
 The final documentation lives in [**`docs/final_documentation/`**](docs/final_documentation/00_INDEX.md). All documents target **ASD-STE100 (Simplified Technical English)** at roughly 80% compliance.
 
@@ -338,7 +343,7 @@ The final documentation lives in [**`docs/final_documentation/`**](docs/final_do
 
 ---
 
-## 📷 Camera & Hardware Specifications
+## Camera and hardware specifications
 
 | Parameter | Specification |
 | :--- | :--- |
@@ -353,16 +358,16 @@ The final documentation lives in [**`docs/final_documentation/`**](docs/final_do
 
 ---
 
-## 🗄 Dual-Database Architecture
+## Dual-database architecture
 
 TARIS supports both zero-friction single-workstation drills and multi-user range deployments.
 
 | Mode | Engine | Connection | Purpose |
 | :--- | :--- | :--- | :--- |
-| 🐘 **Primary** | PostgreSQL 16 | `taris-postgres` · port `5434` · `taris_db` | Multi-user ranges, concurrency, durability |
-| 🪶 **Fallback** | SQLite 3 | `backend/data/target_analysis.db` via `aiosqlite` | Automatic fallback when Docker is stopped |
+| **Primary** | PostgreSQL 16 | `taris-postgres` · port `5434` · `taris_db` | Multi-user ranges, concurrency, durability |
+| **Fallback** | SQLite 3 | `backend/data/target_analysis.db` via `aiosqlite` | Automatic fallback when Docker is stopped |
 
-### 🌱 Seeding Demo Data
+### Seeding demo data
 
 Tables bootstrap automatically on startup. To seed demo shooters and units:
 
@@ -372,7 +377,7 @@ curl -X POST http://localhost:8000/api/v1/units/seed
 
 ---
 
-## 🎯 Target Profiles
+## Target profiles
 
 Target geometries are defined as JSON under [`backend/configs/targets/`](backend/configs/targets):
 
@@ -385,11 +390,11 @@ Target geometries are defined as JSON under [`backend/configs/targets/`](backend
 
 ---
 
-## 🧪 Testing & Quality Verification
+## Testing and quality verification
 
 Run each suite with the virtual-environment Python executable.
 
-### 🐍 Backend
+### Backend
 
 ```powershell
 # Explicit auth module
@@ -408,14 +413,14 @@ Run each suite with the virtual-environment Python executable.
 > [!CAUTION]
 > **Do not use broad discovery** (`unittest discover -s backend/tests` or bare `pytest backend/tests`). Several modules drop and recreate all tables, and four script-style modules perform heavy CV work at import. Destructive modules fail closed unless `DATABASE_URL` points at a validated disposable test database. Use the explicit module lists from the release reports.
 
-### 🖥 Web Frontend
+### Web frontend
 
 ```powershell
 cd frontend
 npm test
 ```
 
-### 📱 Mobile Clients
+### Mobile clients
 
 ```powershell
 cd react-app
@@ -425,7 +430,7 @@ npm run lint
 
 ---
 
-## 📂 Repository Structure
+## Repository structure
 
 ```text
 TARIS/
@@ -470,7 +475,7 @@ TARIS/
 
 ---
 
-## 📄 License & Attribution
+## License and attribution
 
 This project is developed for defence and precision-marksmanship research. Built with Python, OpenCV, FastAPI, Next.js, React Native, and Kotlin.
 
@@ -478,6 +483,6 @@ This project is developed for defence and precision-marksmanship research. Built
 
 ---
 
-**🎯 TARIS** — *measure precisely · score consistently · train confidently*
+**TARIS** — *measure precisely · score consistently · train confidently*
 
 </div>
