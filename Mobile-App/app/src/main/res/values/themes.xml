@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pure-Compose app: the XML theme only covers the pre-Compose window
+         (solid midnight navy so launch has no white flash). All real
+         theming lives in org.pilss.mobile.ui.theme.PilssTheme. -->
+    <style name="Theme.Pilss" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/pilss_window_background</item>
+        <item name="android:statusBarColor">@color/pilss_window_background</item>
+        <item name="android:navigationBarColor">@color/pilss_window_background</item>
+    </style>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TARIS launcher foreground: official AppIcon artwork, centered inside the
+     72dp safe zone so circular/squircle masks never crop the crosshair ticks.
+     The square artwork scales undistorted into the item bounds. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="72dp"
+        android:height="72dp"
+        android:gravity="center">
+        <bitmap android:src="@drawable/taris_app_icon" />
+    </item>
+</layer-list>

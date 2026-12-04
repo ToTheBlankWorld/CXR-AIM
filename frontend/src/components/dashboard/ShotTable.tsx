@@ -1,10 +1,11 @@
 "use client";
-import { BACKEND_URL } from "@/config";
 
 import React, { useState, useEffect } from "react";
 import { useStore, Shot, Candidate } from "@/store/useStore";
 import { getDeterministicMockShots } from "@/store/mockData";
 import { Eye, EyeOff, HelpCircle, AlertTriangle } from "lucide-react";
+import { notify } from "@/lib/notify";
+import { submitShotValidity } from "@/lib/reviewActions";
 
 interface ShotTableProps {
   forceMode?: "shots" | "candidates";
@@ -33,6 +34,10 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
     activeSession
   } = useStore();
   const [localSubTab, setLocalSubTab] = useState<"shots" | "candidates">("shots");
+  // Per-shot pending guard for the validity toggle (Stage 4-A): while a
+  // shot's PATCH is in flight its button is disabled and repeat clicks are
+  // ignored, so a double-click cannot submit the request twice.
+  const [pendingValidity, setPendingValidity] = useState<Record<string, boolean>>({});
   const activeSubTab = forceMode || localSubTab;
   const setActiveSubTab = (tab: "shots" | "candidates") => {
     if (!forceMode) {
@@ -41,10 +46,10 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
   };
 
   useEffect(() => {
-    if (userRole === "shooter" || selectedShooter !== null) {
+    if (userRole === "shooter") {
       setLocalSubTab("shots");
     }
-  }, [userRole, selectedShooter]);
+  }, [userRole]);
 
   const getShooterShots = () => {
     if (!activeSession) return [];
@@ -57,15 +62,8 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
     }
     
     // For instructor dashboard with no specific shooter selected, return all shots.
-    // If no shots are present in the global store, combine the mock shots of all three roster shooters.
     if (userRole === "instructor" && !targetShooter) {
-      if (shots.length > 0) return shots;
-      const normalized = activeSession.unit_number || "12";
-      const sA = getDeterministicMockShots(activeSession.id, `${normalized}-01`);
-      const sB = getDeterministicMockShots(activeSession.id, `${normalized}-02`);
-      const sC = getDeterministicMockShots(activeSession.id, `${normalized}-03`);
-      // Combine them but sort by time/number
-      return [...sA, ...sB, ...sC];
+      return shots;
     }
     
     const actualShots = (() => {
@@ -85,10 +83,6 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
       return shots;
     })();
 
-    if (actualShots.length === 0 && (userRole === "shooter" || selectedShooter !== null)) {
-      const shooterId = typeof targetShooter === "object" ? targetShooter.id : (targetShooter || "shooter-01");
-      return getDeterministicMockShots(activeSession.id, shooterId);
-    }
     return actualShots;
   };
 
@@ -137,42 +131,47 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
 
   const toggleShotValidity = async (shot: Shot, e: React.MouseEvent) => {
     e.stopPropagation();
-    
+    if (pendingValidity[shot.id]) return;
+
     const nextValid = !shot.is_valid;
-    // Update Zustand store locally to simulate the toggle
-    const updatedShots = shots.map((s) => 
-      s.id === shot.id ? { ...s, is_valid: nextValid } : s
+    // Optimistic flip, but only as a preview: if the PATCH fails the row
+    // is reverted to the last server-confirmed value and the failure is
+    // surfaced (Stage 4-A — no silent optimistic success).
+    setPendingValidity((prev) => ({ ...prev, [shot.id]: true }));
+    setShots(
+      useStore.getState().shots.map((s) =>
+        s.id === shot.id ? { ...s, is_valid: nextValid } : s
+      )
     );
-    setShots(updatedShots);
 
     try {
-      await fetch(`${BACKEND_URL}/api/v1/shots/${shot.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_valid: nextValid })
+      const outcome = await submitShotValidity(shot.id, nextValid);
+      if (outcome.ok) {
+        notify.success(
+          nextValid ? `Shot #${shot.shot_number} included` : `Shot #${shot.shot_number} excluded`,
+          nextValid
+            ? "The shot is counted again and removed from the review queue."
+            : "The shot is excluded and now appears in the review queue."
+        );
+      } else {
+        setShots(
+          useStore.getState().shots.map((s) =>
+            s.id === shot.id ? { ...s, is_valid: shot.is_valid } : s
+          )
+        );
+        notify.error(
+          `Shot #${shot.shot_number} validity was not changed`,
+          outcome.status === null
+            ? "The workstation could not be reached (network error)."
+            : `The server rejected the change (HTTP ${outcome.status}).`
+        );
+      }
+    } finally {
+      setPendingValidity((prev) => {
+        const next = { ...prev };
+        delete next[shot.id];
+        return next;
       });
-    } catch (err) {
-      console.error("Failed to update shot validity:", err);
-    }
-  };
-
-  const handleMarkForReview = async (shot: Shot, e: React.MouseEvent) => {
-    e.stopPropagation();
-    
-    const nextStatus = shot.boundary_status === "review_required" ? "certain" : "review_required";
-    const updatedShots = shots.map((s) => 
-      s.id === shot.id ? { ...s, boundary_status: nextStatus } : s
-    );
-    setShots(updatedShots);
-
-    try {
-      await fetch(`${BACKEND_URL}/api/v1/shots/${shot.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boundary_status: nextStatus })
-      });
-    } catch (err) {
-      console.error("Failed to update shot boundary status:", err);
     }
   };
 
@@ -185,11 +184,11 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
     if (!status) return <span className="text-text-secondary">-</span>;
     switch (status) {
       case "certain":
-        return <span className="px-1.5 py-0.5 rounded text-[9px] bg-success-val/15 text-success-val border border-emerald-500/20 font-bold uppercase tracking-wider">Certain</span>;
+        return <span className="px-1.5 py-0.5 rounded text-[11px] bg-success-val/15 text-success-val border border-emerald-500/20 font-bold uppercase tracking-wider">Certain</span>;
       case "probable":
-        return <span className="px-1.5 py-0.5 rounded text-[9px] bg-info-val/15 text-info-val border border-blue-500/20 font-bold uppercase tracking-wider">Probable</span>;
+        return <span className="px-1.5 py-0.5 rounded text-[11px] bg-info-val/15 text-info-val border border-blue-500/20 font-bold uppercase tracking-wider">Probable</span>;
       case "review_required":
-        return <span className="px-1.5 py-0.5 rounded text-[9px] bg-warning-val/15 text-warning-val border border-amber-500/20 font-bold uppercase tracking-wider animate-pulse">Review</span>;
+        return <span className="px-1.5 py-0.5 rounded text-[11px] bg-warning-val/15 text-warning-val border border-amber-500/20 font-bold uppercase tracking-wider animate-pulse">Review</span>;
       default:
         return <span className="text-text-disabled">{status}</span>;
     }
@@ -205,19 +204,19 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
             onClick={() => setActiveSubTab("shots")}
             className={`pb-2 text-xs font-mono uppercase font-bold tracking-wider transition-all border-b-2 px-1 ${
               activeSubTab === "shots"
-                ? "text-neon border-neon font-extrabold"
+                ? "text-neon border-neon font-bold"
                 : "text-text-disabled hover:text-text-secondary border-transparent"
             }`}
           >
             Confirmed Shots ({filteredShots.length}{filteredShots.length !== currentShots.length ? ` / ${currentShots.length}` : ""})
           </button>
-          {userRole !== "shooter" && !selectedShooter && (
+          {userRole !== "shooter" && (
             <button
               type="button"
               onClick={() => setActiveSubTab("candidates")}
               className={`pb-2 text-xs font-mono uppercase font-bold tracking-wider transition-all border-b-2 px-1 ${
                 activeSubTab === "candidates"
-                  ? "text-neon border-neon font-extrabold"
+                  ? "text-neon border-neon font-bold"
                   : "text-text-disabled hover:text-text-secondary border-transparent"
               }`}
             >
@@ -230,7 +229,7 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
       {/* Filter Bar */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4 p-3 bg-alternate border border-divider-custom rounded-lg text-xs font-mono">
         <div className="space-y-1">
-          <label className="text-[9px] uppercase text-text-disabled">Search Number</label>
+          <label className="text-[11px] uppercase text-text-disabled">Search Number</label>
           <input
             type="text"
             placeholder={activeSubTab === "shots" ? "e.g. 1 or #2" : "e.g. C1 or 2"}
@@ -240,7 +239,7 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
           />
         </div>
         <div className="space-y-1">
-          <label className="text-[9px] uppercase text-text-disabled">Min Caliber (mm/px)</label>
+          <label className="text-[11px] uppercase text-text-disabled">Min Caliber (mm/px)</label>
           <input
             type="number"
             step="0.1"
@@ -251,18 +250,18 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
           />
         </div>
         <div className="space-y-1">
-          <label className="text-[9px] uppercase text-text-disabled">Max Caliber (mm/px)</label>
+          <label className="text-[11px] uppercase text-text-secondary font-mono">Max Caliber (mm/px)</label>
           <input
             type="number"
             step="0.1"
             placeholder="Max size"
             value={maxCaliber}
             onChange={(e) => setMaxCaliber(e.target.value)}
-            className="w-full bg-surface-secondary border border-border-custom rounded px-2.5 py-1 text-xs text-text-primary focus:outline-none focus:border-neon transition"
+            className="w-full bg-surface-secondary border border-border-custom rounded px-2.5 py-1 text-xs text-text-primary focus:outline-none focus:border-primary transition"
           />
         </div>
         <div className="space-y-1">
-          <label className="text-[9px] uppercase text-text-disabled">
+          <label className="text-[11px] uppercase text-text-secondary font-mono">
             {activeSubTab === "shots" ? "Min Score" : "Min Confidence (%)"}
           </label>
           <div className="flex gap-2 items-center">
@@ -275,7 +274,7 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
                 placeholder="e.g. 8"
                 value={minScore}
                 onChange={(e) => setMinScore(e.target.value)}
-                className="w-full bg-surface-secondary border border-border-custom rounded px-2.5 py-1 text-xs text-text-primary focus:outline-none focus:border-neon transition"
+                className="w-full bg-surface-secondary border border-border-custom rounded px-2.5 py-1 text-xs text-text-primary focus:outline-none focus:border-primary transition"
               />
             ) : (
               <input
@@ -286,13 +285,13 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
                 placeholder="e.g. 50"
                 value={minConfidence}
                 onChange={(e) => setMinConfidence(e.target.value)}
-                className="w-full bg-surface-secondary border border-border-custom rounded px-2.5 py-1 text-xs text-text-primary focus:outline-none focus:border-neon transition"
+                className="w-full bg-surface-secondary border border-border-custom rounded px-2.5 py-1 text-xs text-text-primary focus:outline-none focus:border-primary transition"
               />
             )}
             {(minCaliber || maxCaliber || minScore || minConfidence || searchQuery) && (
               <button
                 onClick={clearFilters}
-                className="px-2.5 py-1 bg-error-val/15 border border-red-500/20 hover:bg-red-900/40 text-error-val rounded transition text-[10px] uppercase font-bold"
+                className="px-2.5 py-1 bg-error-val/15 border border-red-500/20 hover:bg-red-900/40 text-error-val rounded transition text-[11px] uppercase font-bold"
               >
                 Clear
               </button>
@@ -314,14 +313,14 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
             <div className="overflow-x-auto w-full scrollbar-thin">
               <table className="w-full text-left text-xs font-mono whitespace-nowrap">
                 <thead>
-                  <tr className="border-b border-divider-custom text-text-disabled uppercase text-[10px] pb-2">
-                    <th className="py-2 px-1">Shot</th>
-                    <th className="py-2 px-2">Position (mm)</th>
-                    <th className="py-2 px-2">Caliber</th>
-                    <th className="py-2 px-2">Score (Dec)</th>
-                    <th className="py-2 px-2">Boundary</th>
-                    <th className="py-2 px-2">Timestamp</th>
-                    <th className="py-2 px-2 text-right">Action</th>
+                  <tr className="border-b border-divider-custom text-text-secondary uppercase text-[11px] pb-2 bg-surface-secondary/50">
+                    <th className="py-2.5 px-2">Shot</th>
+                    <th className="py-2.5 px-2">Position (mm)</th>
+                    <th className="py-2.5 px-2">Caliber</th>
+                    <th className="py-2.5 px-2">Score (Dec)</th>
+                    <th className="py-2.5 px-2">Boundary</th>
+                    <th className="py-2.5 px-2">Timestamp</th>
+                    <th className="py-2.5 px-2 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -337,11 +336,11 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
                           !shot.is_valid 
                             ? "opacity-45 hover:bg-alternate" 
                             : isSelected 
-                              ? "bg-surface-secondary text-neon" 
+                              ? "bg-surface-secondary border-l-4 border-l-primary text-text-primary" 
                               : "hover:bg-alternate"
                         }`}
                       >
-                        <td className="py-3 px-1 font-bold">
+                        <td className="py-3 px-2 font-bold">
                           #{shot.shot_number}
                         </td>
                         <td className="py-3 px-2">
@@ -360,7 +359,7 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
                         </td>
                         <td className="py-3 px-2 font-bold text-text-primary">
                           {shot.score !== null && shot.score !== undefined ? (
-                            <span>{shot.score} <span className="text-[10px] font-normal text-text-disabled">({shot.decimal_score?.toFixed(1) || "0.0"})</span></span>
+                            <span>{shot.score} <span className="text-[11px] font-normal text-text-disabled">({shot.decimal_score?.toFixed(1) || "0.0"})</span></span>
                           ) : (
                             <span className="text-text-disabled">-</span>
                           )}
@@ -373,21 +372,26 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
                         </td>
                         <td className="py-3 px-2 text-right">
                           {userRole === "shooter" ? (
+                            // Stage 4-A: "mark for review" wrote only the
+                            // boundary_status field, which the backend
+                            // never persists (D4/C7 — the review-state
+                            // model is a Stage 4-B decision). Presenting it
+                            // as a working action would fake a success, so
+                            // it stays visible but clearly unavailable.
                             <button
-                              onClick={(e) => handleMarkForReview(shot, e)}
-                              className={`p-1.5 rounded border transition-colors ${
-                                shot.boundary_status === "review_required"
-                                  ? "border-amber-500 bg-warning-val/15 text-warning-val hover:bg-amber-900/40"
-                                  : "border-border-custom hover:bg-surface-secondary text-text-disabled hover:text-text-primary"
-                              }`}
-                              title={shot.boundary_status === "review_required" ? "Marked for Review" : "Mark for Review"}
+                              type="button"
+                              disabled
+                              aria-disabled="true"
+                              className="p-1.5 rounded border border-border-custom text-text-disabled opacity-50 cursor-not-allowed"
+                              title="Review flagging is unavailable until the backend stores review state (planned)."
                             >
                               <AlertTriangle className="w-3.5 h-3.5" />
                             </button>
                           ) : (
                             <button
                               onClick={(e) => toggleShotValidity(shot, e)}
-                              className={`p-1.5 rounded border transition-colors ${
+                              disabled={Boolean(pendingValidity[shot.id])}
+                              className={`p-1.5 rounded border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                 shot.is_valid 
                                   ? "border-emerald-500/10 text-success-val hover:bg-emerald-400/10" 
                                   : "border-red-500/10 text-error-val hover:bg-red-400/10"
@@ -413,7 +417,7 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
                 {!candidates || candidates.length === 0 ? "No candidate proposals detected yet" : "No candidates match the active filters"}
               </p>
               {!candidates || candidates.length === 0 ? (
-                <p className="text-[10px] text-text-secondary font-mono mt-1 max-w-[200px]">
+                <p className="text-[11px] text-text-secondary font-mono mt-1 max-w-[200px]">
                   Run target detection/fire capture to view intermediate CV proposal metrics.
                 </p>
               ) : null}
@@ -422,7 +426,7 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
             <div className="overflow-x-auto w-full scrollbar-thin">
               <table className="w-full text-left text-xs font-mono whitespace-nowrap">
                 <thead>
-                  <tr className="border-b border-divider-custom text-text-disabled uppercase text-[10px] pb-2">
+                  <tr className="border-b border-divider-custom text-text-disabled uppercase text-[11px] pb-2">
                     <th className="py-2 px-1">Candidate</th>
                     <th className="py-2 px-2">Raw Pos (px)</th>
                     <th className="py-2 px-2">Size (px)</th>
@@ -451,17 +455,17 @@ export default function ShotTable({ forceMode, selectedShooter = null }: ShotTab
                           {(candidate.confidence * 100).toFixed(0)}%
                         </td>
                         <td className="py-3 px-2 text-text-disabled">
-                          <span className="font-mono bg-surface-secondary px-1.5 py-0.5 rounded border border-border-custom text-[10px]">
+                          <span className="font-mono bg-surface-secondary px-1.5 py-0.5 rounded border border-border-custom text-[11px]">
                             {candidate.verification_method}
                           </span>
                         </td>
                         <td className="py-3 px-2 text-right">
                           {candidate.is_verified ? (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] bg-success-val/15 text-success-val border border-emerald-500/20 font-bold uppercase tracking-wider">
+                            <span className="px-1.5 py-0.5 rounded text-[11px] bg-success-val/15 text-success-val border border-emerald-500/20 font-bold uppercase tracking-wider">
                               Confirmed
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] bg-error-val/15 text-error-val border border-red-500/20 font-bold uppercase tracking-wider">
+                            <span className="px-1.5 py-0.5 rounded text-[11px] bg-error-val/15 text-error-val border border-red-500/20 font-bold uppercase tracking-wider">
                               Rejected
                             </span>
                           )}

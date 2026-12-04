@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Stage 2: LAN communication with the PILSS workstation (FastAPI).
+         The INTERNET permission grants network sockets only; the app
+         communicates exclusively with the user-configured local
+         workstation address. No cloud services, ever. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Stage 3: QR pairing. Camera is used ONLY inside the scanner screen;
+           permission is requested there, never at app startup. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <!-- System-tray notices (opt-in layer above the in-app system):
+         POST_NOTIFICATIONS is runtime-gated in code (checked before every
+         post, requested from Settings, never at launch); denial only skips
+         the tray copy — in-app notices and sounds are unaffected. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Stage 4-P: Android 17 local-network protection. Apps targeting
+         API 37+ lose local-network access until ACCESS_LOCAL_NETWORK is
+         granted at runtime; the request is raised from the Connect/Login
+         screens before the first workstation request (never at startup)
+         and a denial is surfaced honestly. Loopback is exempt. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- Stage 12 fix: the workstation is addressed over plain HTTP on the
+         local LAN (user-configured host/port, e.g. http://10.237.209.219:8000).
+         Android 9+ blocks cleartext by default, which made every health
+         check fail with "unable to reach workstation" even on a working
+         LAN. The destination is still restricted in code to the single
+         user-configured workstation — no other hosts are ever contacted. -->
+    <application
+        android:name=".PilssApplication"
+        android:allowBackup="true"
+        android:usesCleartextTraffic="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Pilss">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

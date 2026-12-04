@@ -1,0 +1,63 @@
+/** TARIS Tailwind (NativeWind) config — the palette maps to CSS variables
+ * supplied per-theme by the ThemeProvider (gluestack/PanelUI pattern). */
+module.exports = {
+  content: ['./src/**/*.{ts,tsx}'],
+  presets: [require('nativewind/preset')],
+  theme: {
+    extend: {
+      colors: {
+        background: 'var(--t-background)',
+        surface: 'var(--t-surface)',
+        'surface-2': 'var(--t-surface-2)',
+        'surface-3': 'var(--t-surface-3)',
+        'text-hi': 'var(--t-text-hi)',
+        'text-lo': 'var(--t-text-lo)',
+        'text-dim': 'var(--t-text-dim)',
+        primary: 'var(--t-primary)',
+        'primary-hi': 'var(--t-primary-hi)',
+        'primary-lo': 'var(--t-primary-lo)',
+        'on-primary': 'var(--t-on-primary)',
+        outline: 'var(--t-outline)',
+        'outline-soft': 'var(--t-outline-soft)',
+        online: 'var(--t-online)',
+        connecting: 'var(--t-connecting)',
+        offline: 'var(--t-offline)',
+        stale: 'var(--t-stale)',
+        info: 'var(--t-info)',
+        success: 'var(--t-online)',
+        warning: 'var(--t-stale)',
+        danger: 'var(--t-offline)',
+        scrim: 'var(--t-scrim)',
+        // soft tints
+        'online-soft': 'var(--t-online-soft)',
+        'connecting-soft': 'var(--t-connecting-soft)',
+        'offline-soft': 'var(--t-offline-soft)',
+        'stale-soft': 'var(--t-stale-soft)',
+        'primary-soft': 'var(--t-primary-soft)',
+      },
+      fontFamily: {
+        lora: ['lora_regular'],
+        'lora-med': ['lora_medium'],
+        'lora-semi': ['lora_semibold'],
+        'lora-bold': ['lora_bold'],
+        inter: ['inter_regular'],
+        'inter-med': ['inter_medium'],
+        'inter-semi': ['inter_semibold'],
+        'inter-bold': ['inter_bold'],
+        mono: ['monospace'],
+      },
+      borderRadius: {
+        card: 12,
+        control: 10,
+        chip: 6,
+        '2xl': 16,
+        '3xl': 24,
+      },
+      boxShadow: {
+        glow: '0 8px 24px 0 rgba(0,0,0,0.28)',
+        'glow-primary': '0 8px 20px 0 rgba(0,51,102,0.30)',
+      },
+    },
+  },
+  plugins: [],
+};

@@ -1,65 +1,93 @@
-# ============================
-#  Python
-# ============================
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.mypy_cache/
-venv/
+# Antigravity/Agent rules (preserve existing)
+.agent
+.claude/
+*.md
+!README.md
+# Project documentation must be versioned (mobile architecture baseline etc.)
+!docs/**/*.md
+
+# Python virtual environment
+pilssVenv/
 .venv/
-env/
+venv/
+ENV/
 
-# ============================
-#  Environment & secrets
-# ============================
-.env
-.env.local
-.env.*.local
+# Python caching & build artifacts
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
 
-# ============================
-#  Node / Next.js
-# ============================
-node_modules/
-.next/
-out/
-
-# ============================
-#  Databases (runtime state)
-# ============================
-*.db
-*.sqlite3
-/data/
-backend/data/*
-!backend/data/.gitkeep
-
-# ============================
-#  Runtime artifacts: captures, trained models, training output
-# ============================
-/uploads/
+# Local databases and uploads
+uploads/
+backend/data/*.db
+backend/data/*.db-journal
+backend/data/*.db-shm
+backend/data/*.db-wal
+backend/data/*.jpg
 backend/uploads/*
 !backend/uploads/.gitkeep
-runs/
+backend/debug/alignment/*
+backend/data/outdoor_simulations/*
 
-# ============================
-#  Datasets & model weights (managed outside git)
-# ============================
-/dataset/
-/datasets/
-/target-dataset/
-*.pt
-*.onnx
+# Node.js / Next.js
+node_modules/
+**/node_modules/
+.next/
+**/.next/
+out/
+build/
+dist/
+.vercel/
 
-# ============================
-#  Logs & local debug output
-# ============================
-*.log
-cam_probe_*.jpg
+# Environment variables & secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.env
 
-# ============================
-#  OS / IDE
-# ============================
+# Android (Mobile-App) build artifacts & local configuration
+Mobile-App/.gradle/
+Mobile-App/.kotlin/
+Mobile-App/build/
+Mobile-App/app/build/
+Mobile-App/local.properties
+Mobile-App/.idea/
+Mobile-App/captures/
+Mobile-App/.cxx/
+
+# IDE / Editor configurations
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+
+# OS Files
 .DS_Store
 Thumbs.db
-.idea/
-.vscode/
+*.rar
+*.zip
+*.7z
+
+# Root-level runtime data & dev artifacts (once untracked, they stay ignored)
+/data/
+/yolov8s.pt
+/custom_yolov8s.pt
+/Sample_pic.jpeg
+/Downangle_shot.jpeg
+/shooter_profile_mockup.html
+/output_lines.txt
+/output_lines_prev.txt
+/server_test_log.txt
+/firing_practice_performance_with_unit.csv
+/.superpowers/
+*.lnk

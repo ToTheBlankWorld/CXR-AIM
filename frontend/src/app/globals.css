@@ -1,59 +1,98 @@
-@import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Inter:wght@300;400;500;600;700&display=swap');
 @import "tailwindcss";
 
-:root {
-  /* AMOLED Black Dark Theme (Default) */
-  --background: #000000; /* True AMOLED Black */
-  --surface: #0A0A0A; /* Near-Black Card Paper */
-  --surface-secondary: #141414; /* Dark Input Background */
+/* =====================================================================
+ * TARIS UNIFIED DESIGN SYSTEM — single token authority for Web + Android.
+ *
+ * TOKEN | WEB LIGHT | ANDROID LIGHT | WEB DARK | ANDROID DARK
+ * background        | #FBF9F6 | LightBackground | #191816 | DarkBackground
+ * surface           | #FFFFFF | LightSurface    | #221F1B | DarkSurface
+ * surface-secondary | #F5F1EB | LightSurface.. | #2A2621 | DarkSurface..
+ * text-primary      | #191919 | LightTextPrim..| #F5F2EB | DarkTextPrimary
+ * text-secondary    | #3C3935 | LightTextSecon..| #C4BFB7 | DarkTextSecond..
+ * text-disabled     | #65605A | LightTextDisab..| #858079 | DarkTextDisabled
+ * primary           | #003366 | LightPrimary    | #E08560 | DarkPrimary
+ * primary-hover     | #004080 | LightPrimaryHov.| #EAA080 | DarkPrimaryHover
+ * primary-pressed   | #002244 | LightPrimaryPre.| #D16A46 | DarkPrimaryPress
+ * success           | #15803D | LightSuccess    | #88B084 | DarkSuccess
+ * warning           | #B45309 | LightWarning    | #D9A752 | DarkWarning
+ * error             | #B91C1C | LightError      | #D96D6D | DarkError
+ * info              | #0369A1 | LightInfo       | #789EC4 | DarkInfo
+ * on-primary        | #FFFFFF | LightOnPrimary  | #FFFFFF | DarkOnPrimary
+ * on-warning        | #191919 | LightOnWarning  | #191919 | DarkOnWarning
+ *
+ * Rules: components consume tokens (or Tailwind utilities remapped to
+ * tokens below) — never raw old-palette hex. Data-viz series hues and
+ * image assets are exempt (domain meaning). `.light` on <html>/<body>
+ * selects TARIS LIGHT; absence selects TARIS DARK.
+ * ===================================================================== */
 
-  --primary: #E08560; /* Claude Pastel Terracotta */
+:root {
+  /* TARIS DARK — warm black root, terracotta-led accents */
+  --background: #191816;
+  --surface: #221F1B;
+  --surface-secondary: #2A2621;
+
+  --primary: #E08560; /* Terracotta */
   --primary-hover: #EAA080;
   --primary-active: #D16A46;
 
-  --text: #F5F2EB; /* Warm Cream Text */
-  --text-secondary: #C4BFB7; /* Warm Muted Text */
-  --text-disabled: #858079; /* Warm Inactive Text */
+  --text: #F5F2EB; /* Warm cream */
+  --text-secondary: #C4BFB7; /* Warm greige */
+  --text-disabled: #858079;
 
-  --border: #262626; /* Subtle Neutral Border */
-  --divider: #1A1A1A;
+  --border: #38322B; /* Warm hairline border */
+  --divider: #2A251F;
 
-  --success: #88B084; /* Muted Sage Green */
-  --warning: #D9A752; /* Muted Mustard */
-  --error: #D96D6D; /* Muted Coral Red */
-  --info: #789EC4; /* Muted Soft Blue */
+  --success: #88B084; /* Muted sage */
+  --warning: #D9A752; /* Mustard */
+  --error: #D96D6D; /* Soft red */
+  --info: #789EC4; /* Muted blue */
 
-  --selected: #2A1D15; /* Warm Terracotta-Tint Selection */
-  --hover: #161616;
-  --alternate: #0F0F0F;
+  --selected: #2E2620;
+  --hover: #26221D;
+  --alternate: #191816;
 
-  --primary-glow: rgba(224, 133, 96, 0.12);
+  --primary-glow: rgba(224, 133, 96, 0.10);
 }
 
 @theme inline {
-  --font-serif: 'Lora', Georgia, Cambria, serif;
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  /* Display serif is reserved for the TARIS brand wordmark (auth lockup);
+     every UI surface — headings, tables, controls — uses the Inter sans. */
+  --font-serif: var(--font-serif-lora), 'Lora', Georgia, serif;
+  --font-sans: var(--font-sans-inter), 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Stage 4-U type rhythm: the Tailwind default letter-spacing scale
+     (wide 0.025em / wider 0.05em / widest 0.1em) read as decorative
+     tracking on an operations console. Retuned for compact uppercase
+     labels; token names keep every existing `tracking-*` class valid. */
+  --tracking-wide: 0.012em;
+  --tracking-wider: 0.02em;
+  --tracking-widest: 0.05em;
 
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-secondary: var(--surface-secondary);
-  
+
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-active: var(--primary-active);
-  
+
+  /* App-wide accent alias: the entire `*-neon` utility family resolves to
+     the TARIS primary in both themes (previously undefined → unstyled). */
+  --color-neon: var(--primary);
+
   --color-text-primary: var(--text);
   --color-text-secondary: var(--text-secondary);
   --color-text-disabled: var(--text-disabled);
-  
+
   --color-border-custom: var(--border);
   --color-divider-custom: var(--divider);
-  
+
   --color-success-val: var(--success);
   --color-warning-val: var(--warning);
   --color-error-val: var(--error);
   --color-info-val: var(--info);
-  
+
   --color-selected-val: var(--selected);
   --color-hover-val: var(--hover);
   --color-alternate: var(--alternate);
@@ -71,44 +110,87 @@
   --color-gray-900: var(--surface-secondary);
   --color-gray-950: var(--background);
 
-  /* Overrides for indigo to map to Claude terracotta primary accent */
+  /* Overrides for indigo to map to TARIS primary accent */
+  --color-indigo-300: var(--primary-hover);
   --color-indigo-400: var(--primary-hover);
   --color-indigo-500: var(--primary-hover);
   --color-indigo-600: var(--primary);
-  --color-indigo-700: var(--primary-active);
+  --color-indigo-700: var(--primary);
   --color-indigo-900: var(--selected);
   --color-indigo-950: var(--selected);
 
-  /* Overrides for emerald to map to Claude success alerts */
+  /* Overrides for emerald/teal to map to TARIS success */
+  --color-emerald-300: var(--success);
   --color-emerald-400: var(--success);
   --color-emerald-500: var(--success);
   --color-emerald-600: var(--success);
+  --color-emerald-900: var(--success);
   --color-emerald-950: var(--selected);
+  --color-teal-500: var(--success);
+  --color-teal-600: var(--success);
 
-  /* Overrides for amber to map to Claude warning alerts */
+  /* Overrides for amber/yellow/orange to map to TARIS warning */
+  --color-amber-300: var(--warning);
   --color-amber-400: var(--warning);
   --color-amber-500: var(--warning);
   --color-amber-600: var(--warning);
+  --color-amber-900: var(--warning);
+  --color-amber-950: var(--selected);
+  --color-yellow-500: var(--warning);
+  --color-orange-700: var(--warning);
 
-  /* Overrides for red to map to Claude error alerts */
+  /* Overrides for red/rose to map to TARIS error */
+  --color-red-100: var(--error);
+  --color-red-200: var(--error);
+  --color-red-300: var(--error);
   --color-red-400: var(--error);
   --color-red-500: var(--error);
   --color-red-600: var(--error);
+  --color-red-700: var(--error);
+  --color-red-800: var(--error);
+  --color-red-900: var(--error);
+  --color-red-950: var(--selected);
+  --color-rose-300: var(--error);
+  --color-rose-400: var(--error);
+  --color-rose-500: var(--error);
+  --color-rose-600: var(--error);
+  --color-rose-700: var(--error);
+  --color-rose-900: var(--error);
+  --color-rose-950: var(--selected);
 
-  /* Overrides for blue/sky to map to Claude info alerts */
+  /* Overrides for blue/sky/cyan to map to TARIS info */
+  --color-blue-100: var(--info);
+  --color-blue-200: var(--info);
+  --color-blue-300: var(--info);
   --color-blue-400: var(--info);
   --color-blue-500: var(--info);
   --color-blue-600: var(--info);
+  --color-blue-700: var(--info);
+  --color-blue-800: var(--info);
+  --color-blue-900: var(--info);
+  --color-blue-950: var(--selected);
   --color-sky-400: var(--info);
   --color-sky-500: var(--info);
+  --color-cyan-300: var(--info);
+  --color-cyan-400: var(--info);
+  --color-cyan-500: var(--info);
+  --color-cyan-950: var(--selected);
 
-  /* Overrides for violet to map to Claude active brand accent */
+  /* Overrides for violet/purple/fuchsia to map to TARIS primary */
   --color-violet-500: var(--primary-hover);
   --color-violet-600: var(--primary-active);
+  --color-purple-300: var(--primary-hover);
+  --color-purple-400: var(--primary-hover);
+  --color-purple-500: var(--primary-hover);
+  --color-purple-600: var(--primary);
+  --color-purple-950: var(--selected);
+  --color-fuchsia-300: var(--primary-hover);
+  --color-fuchsia-400: var(--primary-hover);
+  --color-fuchsia-500: var(--primary-hover);
 }
 
 html {
-  font-size: 18px !important;
+  font-size: 16px !important;
 }
 
 body {
@@ -118,18 +200,26 @@ body {
   overflow-x: hidden;
 }
 
-h1, h2, h3, h4, h5, h6, .font-serif {
-  font-family: var(--font-serif) !important;
+/* Headings are Inter (UI sans) app-wide. The previous rule forced the Lora
+   serif on every heading with !important, which is why the sibling UI work
+   never changed the rendered typography. Only the brand wordmark opts into
+   the serif via the explicit `.font-serif` utility. */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-sans);
+  font-weight: 600;
 }
 
-/* Glassmorphism custom styles - adapted to Claude warm paneling */
+/* Numeric tables (shot review, analytics) align digits vertically. */
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Flat panel styles typical of government portals */
 .glass-panel {
   background: var(--surface);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
 }
 
 .glow-border {
@@ -137,20 +227,17 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 }
 
 .glow-border::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 12px;
-  padding: 1px;
-  background: linear-gradient(to bottom right, rgba(224, 133, 96, 0.3), transparent 50%, rgba(217, 109, 109, 0.15));
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
+  display: none !important;
 }
 
 .neon-glow {
-  box-shadow: 0 0 15px var(--primary-glow);
+  box-shadow: none !important;
+}
+
+/* Visible keyboard focus everywhere (inputs keep their own border cue). */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* Scrollbar customization */
@@ -185,37 +272,37 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 
 /* Light mode overrides block */
 .light {
-  /* Claude Light Theme */
-  --background: #FBF9F6; /* Claude Warm Cream Off-White */
-  --surface: #FFFFFF; /* Pure White Card Base */
-  --surface-secondary: #F5F0EB; /* Claude Warm Light Paper */
+  /* TARIS LIGHT — warm off-white, navy-led */
+  --background: #FBF9F6;
+  --surface: #FFFFFF;
+  --surface-secondary: #F5F1EB;
 
-  /* Brand Accent */
-  --primary: #D16A46; /* Claude Terracotta Orange */
-  --primary-hover: #E08560;
-  --primary-active: #B55734;
+  /* Navy Accent */
+  --primary: #003366;
+  --primary-hover: #004080;
+  --primary-active: #002244;
 
   /* Typography */
-  --text: #191919; /* Claude Charcoal Black */
-  --text-secondary: #3C3935; /* Much darker gray (high contrast) */
-  --text-disabled: #65605A; /* Darker gray for disabled/caption text */
+  --text: #191919;
+  --text-secondary: #3C3935;
+  --text-disabled: #65605A;
 
   /* Borders & Dividers */
-  --border: #E5E0DA; /* Claude Light Slate Border */
+  --border: #E5E0DA; /* Clean warm border */
   --divider: #EDE8E2;
 
   /* Semantic Alerts */
-  --success: #4A7C59; /* Forest Sage Green */
-  --warning: #B8860B; /* Dark Yellow Ochre */
-  --error: #C94A4A; /* Muted Coral Red */
-  --info: #2F6A8F; /* Slate Steel Blue */
+  --success: #15803D;
+  --warning: #B45309;
+  --error: #B91C1C;
+  --info: #0369A1;
 
   /* Interaction and Custom states */
-  --selected: #F3EBE3; /* Soft Peach selection */
+  --selected: #F3EBE3; /* Soft selection warm */
   --hover: #F7F2EC;
   --alternate: #F9F7F4;
   
-  --primary-glow: rgba(209, 106, 70, 0.08);
+  --primary-glow: rgba(0, 51, 102, 0.05);
 
   /* Scrollbar override */
   ::-webkit-scrollbar-track {
@@ -248,6 +335,29 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 }
 .light .text-gray-500 {
   color: var(--text-disabled) !important;
+}
+
+/* Light-mode legibility for pale status shades (light text on light
+   surfaces would otherwise vanish — route to the semantic tokens). */
+.light .text-blue-300, .light .text-blue-400,
+.light .text-sky-400, .light .text-cyan-300, .light .text-cyan-400 {
+  color: var(--info) !important;
+}
+.light .text-emerald-300, .light .text-emerald-400, .light .text-teal-500 {
+  color: var(--success) !important;
+}
+.light .text-amber-300, .light .text-amber-400, .light .text-yellow-500 {
+  color: var(--warning) !important;
+}
+.light .text-red-300, .light .text-red-400, .light .text-rose-300, .light .text-rose-400 {
+  color: var(--error) !important;
+}
+.light .text-purple-300, .light .text-purple-400,
+.light .text-violet-500, .light .text-fuchsia-300, .light .text-indigo-300 {
+  color: var(--primary) !important;
+}
+.light .text-neutral-400 {
+  color: var(--text-secondary) !important;
 }
 
 .light .bg-white\/2 {
@@ -328,4 +438,106 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .light .bg-success-val, .light .bg-success-val *,
 .light [class*="bg-gradient-to-"], .light [class*="bg-gradient-to-"] * {
   color: #ffffff !important;
+}
+
+/* =====================================================================
+ * TARIS UI FOUNDATION (Stage 1) — additive layer for src/components/ui.
+ *
+ * Namespaced utilities only: `animate-overlay-*` / `animate-dialog-*`
+ * power the new Dialog primitive, and the Sonner rules tint toast type
+ * icons with the semantic tokens. No existing token, utility or rule
+ * above is redefined — previously-undefined classes such as
+ * `animate-fade-in` deliberately stay undefined so current pages keep
+ * their exact appearance.
+ * ===================================================================== */
+
+@theme inline {
+  --animate-overlay-in: taris-overlay-in 160ms ease-out;
+  --animate-overlay-out: taris-overlay-out 140ms ease-in;
+  --animate-dialog-in: taris-dialog-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-dialog-out: taris-dialog-out 150ms ease-in;
+  /* Shell dropdown surfaces (Stage 2 — Account / Operations menus). */
+  --animate-menu-in: taris-menu-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-menu-out: taris-menu-out 110ms ease-in;
+}
+
+@keyframes taris-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes taris-overlay-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes taris-dialog-in {
+  from { opacity: 0; scale: 0.96; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes taris-dialog-out {
+  from { opacity: 1; scale: 1; }
+  to { opacity: 0; scale: 0.96; }
+}
+@keyframes taris-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes taris-menu-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+
+/* Motion is decorative: honour the user's reduced-motion preference. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-overlay-in,
+  .animate-overlay-out,
+  .animate-dialog-in,
+  .animate-dialog-out,
+  .animate-menu-in,
+  .animate-menu-out {
+    animation: none !important;
+  }
+}
+
+/* Sonner notifications: type icons follow the TARIS semantic tokens. */
+[data-sonner-toast][data-type="success"] [data-icon] { color: var(--success); }
+[data-sonner-toast][data-type="error"] [data-icon] { color: var(--error); }
+[data-sonner-toast][data-type="warning"] [data-icon] { color: var(--warning); }
+[data-sonner-toast][data-type="info"] [data-icon] { color: var(--info); }
+
+/* Interactive Target Canvas Container (Workbench architecture) */
+.canvas-container {
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  background-color: #121214;
+  background-image: 
+    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    radial-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 20px 20px, 100px 100px;
+  background-position: 0 0, 0 0;
+}
+.canvas-container:active, .canvas-container.is-panning {
+  cursor: grabbing;
+}
+
+.transform-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.single-view img {
+  display: block;
+  max-width: none;
+  pointer-events: none;
+  image-rendering: -webkit-optimize-contrast;
+}
+
+.annotation-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
 }

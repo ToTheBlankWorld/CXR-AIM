@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# AI-agent tooling (local dev only)
+.agents/
+
+# React Native build outputs
+android/app/build/
+android/app/.cxx/
+android/build/
+android/.gradle/
+android/app/src/main/assets/index.android.bundle
+*.apk
+
+# Local machine config
+android/local.properties
+*.hprof
+
+# Caches / tooling
+.npm-cache/
+.gradle-home/
+.bundle/
+.expo/
+
+# Misc
+*.log
+.DS_Store

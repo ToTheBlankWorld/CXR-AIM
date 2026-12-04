@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TARIS — Modern Backend Pipeline Reference</title>
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!-- KaTeX CSS & JS -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+
+<!-- Mermaid JS -->
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+
+<style>
+/* Generous Modern Digital Canvas Layout (No rigid A4 squishing) */
+@page {
+    size: 1050px 1650px;
+    margin: 14mm 20mm 16mm 20mm;
+    @top-right {
+        content: "TARIS — 12-Stage Modern Pipeline";
+        font-family: 'Inter', sans-serif;
+        font-size: 8.5pt;
+        color: #94a3b8;
+    }
+    @bottom-left {
+        content: "Target Alignment, Registration & Impact Scoring";
+        font-family: 'Inter', sans-serif;
+        font-size: 8.5pt;
+        color: #94a3b8;
+    }
+    @bottom-right {
+        content: "Page " counter(page);
+        font-family: 'Inter', sans-serif;
+        font-size: 8.5pt;
+        font-weight: 600;
+        color: #64748b;
+    }
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 9.8pt;
+    line-height: 1.6;
+    color: #1e293b;
+    background: #ffffff;
+    margin: 0;
+    padding: 0;
+}
+
+.content-container {
+    max-width: 980px;
+    margin: 0 auto;
+}
+
+/* Typography */
+h1, h2, h3, h4, h5, h6 {
+    font-family: 'Inter', sans-serif;
+    color: #0f172a;
+    page-break-after: avoid;
+    break-after: avoid;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+h1 {
+    font-size: 20pt;
+    margin-top: 0;
+    margin-bottom: 8px;
+    letter-spacing: -0.02em;
+    color: #0f172a;
+}
+
+h2 {
+    font-size: 14pt;
+    margin-top: 24px;
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 1.5px solid #e2e8f0;
+    color: #1e293b;
+    letter-spacing: -0.01em;
+    break-before: auto;
+}
+
+h3 {
+    font-size: 11.5pt;
+    margin-top: 18px;
+    margin-bottom: 8px;
+    color: #334155;
+}
+
+h4 {
+    font-size: 10pt;
+    margin-top: 14px;
+    margin-bottom: 6px;
+    color: #475569;
+}
+
+p {
+    margin-top: 0;
+    margin-bottom: 10px;
+    text-align: justify;
+}
+
+hr {
+    border: 0;
+    height: 1px;
+    background: #e2e8f0;
+    margin: 20px 0;
+}
+
+/* Document Header Banner */
+.doc-header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    color: #ffffff;
+    padding: 24px 28px;
+    border-radius: 8px;
+    margin-bottom: 24px;
+    page-break-after: avoid;
+    break-after: avoid;
+    border-left: 6px solid #2563eb;
+}
+
+.doc-header h1 {
+    color: #ffffff;
+    font-size: 20pt;
+    margin: 0 0 4px 0;
+    font-weight: 800;
+}
+
+.doc-header .doc-subtitle {
+    font-size: 10.5pt;
+    color: #94a3b8;
+    margin: 0 0 16px 0;
+    font-weight: 400;
+}
+
+.meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px 24px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    padding-top: 14px;
+    font-size: 8.5pt;
+}
+
+.meta-item {
+    display: flex;
+    flex-direction: column;
+}
+
+.meta-label {
+    color: #64748b;
+    font-size: 7.2pt;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+.meta-value {
+    color: #e2e8f0;
+    font-weight: 500;
+}
+
+/* Badges */
+.badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 7.5pt;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    vertical-align: middle;
+}
+
+.badge-tier-a {
+    background: #e0e7ff;
+    color: #3730a3;
+    border: 1px solid #c7d2fe;
+}
+
+.badge-tier-b {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #bbf7d0;
+}
+
+/* Tables */
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0;
+    font-size: 8.6pt;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+}
+
+th {
+    background-color: #f1f5f9;
+    color: #0f172a;
+    font-weight: 600;
+    text-align: left;
+    padding: 7px 11px;
+    border: 1px solid #cbd5e1;
+}
+
+td {
+    padding: 6px 11px;
+    border: 1px solid #e2e8f0;
+    color: #334155;
+    vertical-align: top;
+}
+
+tbody tr:nth-child(even) {
+    background-color: #f8fafc;
+}
+
+/* Mermaid Diagrams */
+.mermaid-box {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 20px 16px;
+    margin: 18px auto;
+    width: 100%;
+    max-width: 980px;
+    display: flex;
+    justify-content: center;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+}
+
+pre.mermaid {
+    background: transparent !important;
+    color: #0f172a !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    display: flex !important;
+    justify-content: center !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+}
+
+pre.mermaid svg {
+    max-width: 100% !important;
+    height: auto !important;
+    background: #ffffff !important;
+}
+
+/* Regular Code Blocks */
+pre:not(.mermaid) {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 12px 14px;
+    border-radius: 6px;
+    font-family: 'JetBrains Mono', Consolas, monospace;
+    font-size: 8pt;
+    line-height: 1.48;
+    overflow-x: auto;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    border: 1px solid #334155;
+    margin: 12px 0;
+}
+
+code {
+    font-family: 'JetBrains Mono', Consolas, monospace;
+    font-size: 8.2pt;
+}
+
+p code, li code, td code {
+    background: #f1f5f9;
+    color: #0f172a;
+    padding: 1.5px 5px;
+    border-radius: 3px;
+    border: 1px solid #e2e8f0;
+    font-size: 8pt;
+}
+
+/* Math KaTeX */
+.math-display {
+    display: flex;
+    justify-content: center;
+    margin: 10px 0;
+    padding: 5px 0;
+    overflow-x: auto;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.katex {
+    font-size: 1.02em;
+}
+
+/* Callout Boxes */
+.callout {
+    margin: 14px 0;
+    padding: 12px 16px;
+    border-radius: 6px;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.callout-note {
+    background-color: #f0f9ff;
+    border-left: 4px solid #0284c7;
+    color: #0369a1;
+}
+
+.callout-title {
+    font-weight: 700;
+    font-size: 8.5pt;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.callout-body {
+    color: #0c4a6e;
+    font-size: 8.5pt;
+    line-height: 1.5;
+}
+
+/* Lists */
+ul, ol {
+    margin-top: 0;
+    margin-bottom: 10px;
+    padding-left: 20px;
+}
+
+li {
+    margin-bottom: 4px;
+}
+
+/* Links */
+a {
+    color: #2563eb;
+    text-decoration: none;
+}
+
+/* Avoid orphan elements */
+h2, h3, h4 {
+    break-after: avoid;
+}
+.mermaid-box, table, pre, .callout {
+    break-inside: avoid;
+}
+</style>
+</head>
+<body>
+
+<div class="content-container">
+
+<div class="doc-header">
+    <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.1em; color: #38bdf8; font-weight: 700; margin-bottom: 3px;">
+        TARIS Ballistics Platform Specification
+    </div>
+    <h1>Modern Backend Pipeline Reference</h1>
+    <div class="doc-subtitle">12-Stage Decoupled Directed Acyclic Graph (DAG) Computer Vision Engine</div>
+    
+    <div class="meta-grid">
+        <div class="meta-item">
+            <span class="meta-label">Technical Standard</span>
+            <span class="meta-value">ASD-STE100 (~80% Compliance)</span>
+        </div>
+        <div class="meta-item">
+            <span class="meta-label">Primary Module</span>
+            <span class="meta-value">backend/modules/pipeline_engine.py</span>
+        </div>
+        <div class="meta-item">
+            <span class="meta-label">Execution Strategy</span>
+            <span class="meta-value">Two-Tier Decoupled (Tier A Calibration + Tier B Live &lt;50ms)</span>
+        </div>
+        <div class="meta-item">
+            <span class="meta-label">Document Version</span>
+            <span class="meta-value">v2.4.0 — Production Release (October 2026)</span>
+        </div>
+    </div>
+</div>
+
+<div class="content-body">
+<p>This document provides the definitive technical specification for the modern, production computer vision and ballistics pipeline in TARIS. The engine implementation resides in <a href="../../backend/modules/pipeline_engine.py"><code>backend/modules/pipeline_engine.py</code></a>.</p>
+<hr />
+<h2>1. Executive Summary and Architecture Overview</h2>
+<p>TARIS operates a high-speed, 12-stage Directed Acyclic Graph (DAG) computer vision pipeline. The engine evaluates bullet impacts on target papers with sub-millimeter precision.</p>
+<h3>Core Architecture Concepts</h3>
+<ol>
+<li><strong>Detect-then-Transform (Approach B)</strong>: The pipeline detects punctures directly in native camera pixels. The engine projects only the sub-pixel centroids through homography <span class="math-inline" data-tex="H"></span> to physical millimeters. This prevents image resampling blur and preserves sharp gradient edges.</li>
+<li><strong>Decoupled Two-Tier Execution</strong>:<ul>
+<li><strong>Tier A (Baseline Calibration)</strong>: Executes computationally heavy operations (fiducial registration, blueprint parsing, continuous Jacobian scale mapping, baseline Hessian caching) once at session startup.</li>
+<li><strong>Tier B (Per-Shot Evaluation)</strong>: Executes lightweight differential operations in under 50 milliseconds per fired shot.</li>
+</ul>
+</li>
+<li><strong>Dual Pipeline Execution Modes</strong>:<ul>
+<li><code>pipeline_mode=&quot;tiered&quot;</code>: Default live mode. Tier B reuses the active <code>BaselineSession</code> cache for real-time firing drills.</li>
+<li><code>pipeline_mode=&quot;full&quot;</code>: Diagnostic DAG recompute mode. Re-evaluates all 12 stages sequentially and measures individual stage latencies.</li>
+</ul>
+</li>
+</ol>
+<div style="page-break-before: always; break-before: page;"></div>
+<h2 style="margin-top: 0; padding-top: 0; border-bottom: 2px solid #2563eb; color: #0f172a;">12-Stage Pipeline Architecture Blueprint</h2>
+<p>The complete two-tier execution DAG connects Tier A baseline calibration directly into the live Tier B ballistics evaluation engine:</p>
+<div class="mermaid-box"><pre class="mermaid">
+flowchart TD
+    subgraph Calibration ["Tier A: One-Time Baseline Target Calibration (Session Startup)"]
+        direction TB
+        S1A["Stage 1a: Pristine Baseline Frame Ingestion"] --> S2["Stage 2: Target Registration (AprilTag / Tagless SIFT)"]
+        S2 --> S4["Stage 4: Target Silhouette & 2-Stage Domain Split"]
+        S2 --> S6A["Stage 6a: Continuous Perspective Scale Field S(x,y) & DoH Base"]
+        S4 --> S9["Stage 9: TBAS Vector Blueprint Model Alignment"]
+        S6A --> S9
+        S9 --> BS[("BaselineSession: Cached Spatial Geometry & Optical Properties")]
+    end
+
+    Calibration ==>|"Warm Baseline Session Injection"| LiveExecution
+
+    subgraph LiveExecution ["Tier B: Ultra-Fast Per-Shot Ballistics Evaluation (&lt;50 ms)"]
+        direction TB
+        S1B["Stage 1b: Live Post-Fire Capture"] --> S3["Stage 3: Subpixel Camera Vibration Alignment (ORB + ECC)"]
+        S3 --> S5["Stage 5: Method C Scale-Space Hessian Differential Curvature"]
+        S5 --> S7["Stage 7: Perspective-Aware Scale Gating (Zero-Loss)"]
+        S7 --> S8["Stage 8: Multi-Caliber Candidate Extraction (EDT + Circle Fit)"]
+        S8 --> S10["Stage 10: Strict Silhouette Mask Filtering (+3mm Margin)"]
+        S10 --> S11["Stage 11: 3-Method Deep Learning & Patch Verification (YOLOv8s)"]
+        S11 --> S12["Stage 12: Official Verdict & Precision Scorecard (ES / MR / MPI)"]
+    end
+    style Calibration fill:#f8fafc,stroke:#4f46e5,stroke-width:2px
+    style LiveExecution fill:#f0fdf4,stroke:#059669,stroke-width:2px
+    style BS fill:#e0e7ff,stroke:#4338ca,stroke-width:2px,color:#1e1b4b
+    style S1A fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S2 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S4 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S6A fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S9 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S1B fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S3 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S5 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S7 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S8 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S10 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S11 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+    style S12 fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px
+
+</pre></div>
+<hr />
+<h2>2. Decoupled Two-Tier Execution Model</h2>
+<h3>2.1 Tier A: One-Time Baseline Target Calibration</h3>
+<p>Tier A establishes the spatial geometry and optical properties of the target board. The method <code>ModernPipelineEngine.calibrate_baseline()</code> executes Tier A when:</p>
+<ul>
+<li>A new shooting session begins.</li>
+<li>The operator mounts a new target paper.</li>
+<li>Target configuration parameters (such as <code>blueprint_id</code> or <code>silhouette_margin_mm</code>) change.</li>
+</ul>
+<div class="mermaid-box"><pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant App as Client / Operator
+    participant Eng as ModernPipelineEngine
+    participant Reg as AprilTag / SIFT Aligner
+    participant BP as BlueprintAdapter
+    participant Diff as DifferencingEngine
+    participant Cache as BaselineSession Cache
+
+    App->>Eng: POST /api/v1/pipeline/calibrate
+    Eng->>Eng: Ingest pristine baseline image (Stage 1a)
+    Eng->>Reg: Detect fiducials & compute homography H_bp (Stage 2)
+    Reg-->>Eng: Homography H_bp, paper quad, tag exclusion mask
+    Eng->>BP: Transform vector silhouette & decompose domains (Stage 4)
+    BP-->>Eng: Interior domain mask, edge strip mask, camera polygons
+    Eng->>Diff: Calculate continuous Jacobian scale field S(x,y) (Stage 6a)
+    Eng->>Diff: Precompute baseline Hessian curvature DoH_base (Stage 6a)
+    Eng->>BP: Align TBAS vector blueprint zones to camera frame (Stage 9)
+    Eng->>Cache: Store warm BaselineSession instance
+    Eng-->>App: Return calibration metadata (live mm/px, zones, latency)
+</pre></div>
+<h4>Cached <code>BaselineSession</code> Data Structure</h4>
+<p>The engine caches the following objects in memory:</p>
+<ul>
+<li><code>img_baseline</code> / <code>gray_baseline</code> / <code>blur_base</code>: Pristine target image arrays.</li>
+<li><code>H_bp</code>: <span class="math-inline" data-tex="3 \times 3"></span> projective homography matrix mapping blueprint millimeters to camera pixels.</li>
+<li><code>corners_pixel</code>: 4 detected paper corner coordinates.</li>
+<li><code>tag_exclusion_mask</code>: Binary mask masking out optical AprilTag markers.</li>
+<li><code>paper_quad_mask</code>: Binary mask defining the physical paper sheet boundary.</li>
+<li><code>transformed_geom</code>: Transformed vector silhouette and scoring zone polygons.</li>
+<li><code>domain_interior_mask</code> / <code>domain_edge_mask</code>: Spatial domain decomposition masks.</li>
+<li><code>scale_map</code>: Continuous 2D perspective scale field <span class="math-inline" data-tex="S(x, y)"></span> in millimeters per pixel.</li>
+<li><code>doh_base</code>: Multi-scale Determinant of Hessian curvature field of the pristine target.</li>
+<li><code>base_orb_features</code>: Pre-extracted ORB keypoints, descriptors, and focus mask for camera vibration alignment.</li>
+</ul>
+<p><strong>Typical Tier A Latency</strong>: 120 to 240 ms (executed once).</p>
+<hr />
+<h3>2.2 Tier B: Ultra-Fast Per-Shot Ballistics Evaluation</h3>
+<p>Tier B evaluates live shots fired during training. The method <code>ModernPipelineEngine.process_shot()</code> reuses the warm <code>BaselineSession</code>.</p>
+<div class="mermaid-box"><pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Cam as Camera Service
+    participant Eng as ModernPipelineEngine
+    participant Mot as Motion Alignment (Stage 3)
+    participant Hess as Hessian Curvature (Stage 5)
+    participant Scale as Scale Gating (Stage 7)
+    participant Cand as Candidate Extractor (Stage 8)
+    participant Silh as Silhouette Filter (Stage 10)
+    participant YOLO as YOLOv8s Verifier (Stage 11)
+    participant Score as Precision Scorecard (Stage 12)
+    participant WS as WebSocket Clients
+
+    Cam->>Eng: POST /api/v1/pipeline/run (live fire frame)
+    Eng->>Eng: Verify active BaselineSession is warm
+    Eng->>Mot: Align camera vibration (ORB + ECC) against baseline
+    Mot-->>Eng: Vibration-compensated aligned frame
+    Eng->>Hess: Compute live DoH and differential curvature ΔDoH
+    Hess-->>Eng: Differential puncture binary mask
+    Eng->>Scale: Filter components using local Jacobian scale S(x,y)
+    Scale-->>Eng: Scale-gated candidate components
+    Eng->>Cand: Extract sub-pixel centers (EDT + Caliber fit + 360° ring)
+    Cand-->>Eng: Caliber-fitted impact candidates
+    Eng->>Silh: Apply strict blueprint silhouette boundary filter (+3mm)
+    Silh-->>Eng: Accepted in-mask impacts vs rejected off-mask debris
+    Eng->>YOLO: Batched YOLOv8s patch classification (64x64px)
+    YOLO-->>Eng: Verified bullet punctures with confidence scores
+    Eng->>Score: Calculate zone score, line-breaks, MPI, ES, and MR
+    Score-->>Eng: Final scorecard and diagnostic overlays
+    Eng->>WS: Broadcast real-time SHOT_DETECTED event
+</pre></div>
+<p><strong>Typical Tier B Latency</strong>: 18 to 45 ms end-to-end.</p>
+<hr />
+<h2>3. Stage-by-Stage Functional Specification</h2>
+<h3>Stage 1: Optical Frame Ingestion and Buffer Drain</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-a">Tier A (Stage 1a: baseline) and Tier B (Stage 1b: live shot).</span></li>
+<li><strong>Purpose</strong>: Acquires raw sensor frames, clears hardware video buffer queues, and verifies dimensions.</li>
+<li><strong>Operations</strong>:<ol>
+<li>Drains residual driver video buffer frames to ensure zero frame latency.</li>
+<li>Ingests full-resolution BGR frame from optical sensor or storage.</li>
+<li>Validates frame dimensions against session baseline dimensions <span class="math-inline" data-tex="(W_b, H_b)"></span>.</li>
+<li>Encodes web-ready Base64 JPEG preview for UI telemetry.</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage1&quot;]</code> (Baseline frame side-by-side with current capture).</li>
+</ul>
+<hr />
+<h3>Stage 2: Target Registration and Spatial Calibration</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-a">Tier A (One-Time Calibration).</span></li>
+<li><strong>Purpose</strong>: Establishes mathematical projective mapping between physical target coordinates (mm) and sensor pixels.</li>
+<li><strong>Supported Registration Modes</strong>:<ol>
+<li><code>auto</code> (Default): Uses AprilTag markers when <span class="math-inline" data-tex="\ge 3"></span> tags are detected. Falls back automatically to Tagless SIFT &amp; Visual Anchor Alignment if tags are missing or occluded.</li>
+<li><code>apriltag</code>: Strict AprilTag registration (family <code>tag36h11</code>, IDs 0 to 3).</li>
+<li><code>tagless_sift</code>: Tagless feature matching between target artwork and camera frame.</li>
+</ol>
+</li>
+<li><strong>Operations</strong>:<ol>
+<li>Detects AprilTag corners with sub-pixel corner refinement.</li>
+<li>Estimates <span class="math-inline" data-tex="3 \times 3"></span> homography matrix <span class="math-inline" data-tex="H_{bp}"></span> using RANSAC.</li>
+<li>Derives live target pixel scale (<span class="math-inline" data-tex="\text{px/mm}"></span> and <span class="math-inline" data-tex="\text{mm/px}"></span>).</li>
+<li>Generates <code>paper_quad_mask</code> (eroded paper perimeter boundary).</li>
+<li>Generates <code>tag_exclusion_mask</code> (dilated circular exclusion zones around markers).</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage2&quot;]</code> (Detected fiducial quad overlay and derived millimeter scale).</li>
+</ul>
+<hr />
+<h3>Stage 3: Subpixel Camera Vibration Alignment</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-b">Tier B (Live Per-Shot Execution).</span></li>
+<li><strong>Purpose</strong>: Compensates for camera vibration, muzzle blast shockwaves, and optical mount flutter.</li>
+<li><strong>Operations</strong>:<ol>
+<li>Masks input frame using the precomputed target focus mask to ignore background movement.</li>
+<li>Extracts fast ORB keypoints (1,500 features) on contrast-enhanced grayscale frame.</li>
+<li>Computes rigid homography using RANSAC keypoint matching against cached baseline features.</li>
+<li>Refines alignment to sub-pixel accuracy using the Enhanced Correlation Coefficient (ECC) algorithm (<code>cv2.findTransformECC</code>).</li>
+<li>Applies projective warp to align current shot frame with baseline geometry.</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage3&quot;]</code> (Unregistered frame compared against sub-pixel registered frame).</li>
+</ul>
+<hr />
+<h3>Stage 4: Target Silhouette and 2-Stage Domain Decomposition</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-a">Tier A (One-Time Calibration).</span></li>
+<li><strong>Purpose</strong>: Isolates the valid target paper silhouette and separates interior paper from printed boundary graphics.</li>
+<li><strong>Operations</strong>:<ol>
+<li>Loads vector target blueprint (<code>blueprint_id</code>) containing silhouette and zone geometry.</li>
+<li>Projects vector silhouette polygon to camera space using homography <span class="math-inline" data-tex="H_{bp}"></span>.</li>
+<li>Expands silhouette polygon by dynamic physical margin (default: <span class="math-inline" data-tex="+3.0\text{ mm}"></span>) to accommodate edge-breaking bullet entries.</li>
+<li>Computes Canny edges on baseline image (<code>canny_low=50</code>, <code>canny_high=150</code>) and dilates edges (<code>edge_dilate_px=5</code>).</li>
+<li>Decomposes target area into two distinct computational domains:<ul>
+<li><strong>Domain Interior Mask</strong>: Paper surface free of high-contrast printed graphics:
+<div class="math-display" data-tex="\text{Mask}_{\text{interior}} = \text{Mask}_{\text{expanded\_silhouette}} \land \neg(\text{Mask}_{\text{dilated\_edges}})"></div></li>
+<li><strong>Domain Edge Strip Mask</strong>: High-contrast graphic lines requiring specialized spatial gating:
+<div class="math-display" data-tex="\text{Mask}_{\text{edge}} = \text{Mask}_{\text{expanded\_silhouette}} \land \text{Mask}_{\text{dilated\_edges}}"></div></li>
+</ul>
+</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage4&quot;]</code> (Green interior domain overlay vs red graphic edge strip).</li>
+</ul>
+<hr />
+<h3>Stage 5: Method C Scale-Space Determinant of Hessian Curvature</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-b">Tier B (Live Per-Shot Execution).</span></li>
+<li><strong>Purpose</strong>: Detects 2D puncture geometry while eliminating 1D printed lines, paper creases, and illumination gradients.</li>
+<li><strong>Mathematical Principle</strong>:<ol>
+<li>Computes continuous 2D Hessian matrix <span class="math-inline" data-tex="H(x, y; \sigma)"></span> across multi-scale standard deviations <span class="math-inline" data-tex="\sigma \in \{1.5, 2.5, 3.5\}"></span> pixels:
+<div class="math-display" data-tex="H(x, y; \sigma) = \begin{bmatrix} I_{xx}(x, y; \sigma) &amp; I_{xy}(x, y; \sigma) \\ I_{xy}(x, y; \sigma) &amp; I_{yy}(x, y; \sigma) \end{bmatrix}"></div></li>
+<li>Evaluates the Determinant of Hessian (DoH):
+<div class="math-display" data-tex="\det(H) = I_{xx} I_{yy} - I_{xy}^2 = \lambda_1 \lambda_2"></div></li>
+<li><strong>1D Line Annihilation</strong>: Along printed lines, cross-line curvature <span class="math-inline" data-tex="\lambda_1 \gg 0"></span>, but collinear curvature <span class="math-inline" data-tex="\lambda_2 \approx 0"></span>. Thus:
+<div class="math-display" data-tex="\det(H) = \lambda_1 \cdot 0 \equiv 0"></div></li>
+<li><strong>2D Puncture Spike</strong>: At bullet holes, intensity changes radially in all directions. Thus <span class="math-inline" data-tex="\lambda_1 &gt; 0"></span> and <span class="math-inline" data-tex="\lambda_2 &gt; 0"></span>:
+<div class="math-display" data-tex="\det(H) = \lambda_1 \lambda_2 \gg 0"></div></li>
+<li>Enforces bowl constraint (<span class="math-inline" data-tex="\text{tr}(H) = I_{xx} + I_{yy} &gt; 0"></span>) to isolate local dark minimums.</li>
+<li>Computes differential birth-of-puncture curvature against precomputed baseline field:
+<div class="math-display" data-tex="\Delta \text{DoH}(x, y) = \max\left(0, \; \text{DoH}_{\text{curr}}(x, y) - \text{DoH}_{\text{base}}(x, y)\right)"></div></li>
+<li>Thresholds normalized response at <span class="math-inline" data-tex="\tau = 0.05"></span> to produce binary candidate puncture mask.</li>
+</ol>
+</li>
+<li><strong>Hardware Acceleration</strong>:<ul>
+<li><strong>GPU</strong>: Dispatches tensor convolutions via PyTorch CUDA (<code>torch.nn.functional.conv2d</code>). Latency: 8 to 14 ms.</li>
+<li><strong>CPU</strong>: Dispatches AVX2 SIMD vectorized 2D Sobel operators on Gaussian tiles via OpenCV. Latency: 22 to 36 ms.</li>
+</ul>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage5&quot;]</code> (Magma colormap differential curvature response map).</li>
+</ul>
+<hr />
+<h3>Stage 6: Continuous Perspective Scale Field <span class="math-inline" data-tex="S(x, y)"></span></h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-a">Tier A (Precomputed &amp; Cached).</span></li>
+<li><strong>Purpose</strong>: Computes exact physical scale (millimeters per pixel) across every coordinate of an angled camera frame.</li>
+<li><strong>Formulation via Analytic Jacobian</strong>:<ol>
+<li>Let inverse homography <span class="math-inline" data-tex="H^{-1}"></span> map camera pixel <span class="math-inline" data-tex="(x, y)"></span> to target plane millimeters <span class="math-inline" data-tex="(u, v)"></span>:
+<div class="math-display" data-tex="\begin{bmatrix} \tilde{u} \\ \tilde{v} \\ W \end{bmatrix} = H^{-1} \begin{bmatrix} x \\ y \\ 1 \end{bmatrix}, \quad u(x, y) = \frac{\tilde{u}}{W}, \quad v(x, y) = \frac{\tilde{v}}{W}"></div></li>
+<li>Computes analytic Jacobian matrix <span class="math-inline" data-tex="J(x, y)"></span> using the quotient rule:
+<div class="math-display" data-tex="J(x, y) = \begin{bmatrix} \frac{\partial u}{\partial x} &amp; \frac{\partial u}{\partial y} \\ \frac{\partial v}{\partial x} &amp; \frac{\partial v}{\partial y} \end{bmatrix}"></div></li>
+<li>Continuous isotropic millimeter scale field:
+<div class="math-display" data-tex="S(x, y) = \sqrt{\det(J(x, y))} \cdot \text{ref\_mm\_per\_pixel}"></div></li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage6&quot;]</code> (Turbo colormap continuous scale field showing top vs bottom mm/px).</li>
+</ul>
+<hr />
+<h3>Stage 7: Perspective-Aware Scale Gating (Zero-Loss Calibration Filter)</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-b">Tier B (Live Per-Shot Execution).</span></li>
+<li><strong>Purpose</strong>: Filters candidate components without losing real bullet punctures under acute perspective angles.</li>
+<li><strong>Operations</strong>:<ol>
+<li>Performs 8-connected component labeling on differential binary mask.</li>
+<li>For each component <span class="math-inline" data-tex="i"></span> with pixel area <span class="math-inline" data-tex="A_i"></span> and centroid <span class="math-inline" data-tex="(c_x, c_y)"></span>, queries local scale:
+<div class="math-display" data-tex="s_i = S(c_x, c_y) \quad [\text{mm/px}]"></div></li>
+<li>Derives equivalent physical circle diameter:
+<div class="math-display" data-tex="d_{\text{equiv}, i} = 2 \sqrt{\frac{A_i}{\pi}} \cdot s_i \quad [\text{mm}]"></div></li>
+<li>Computes dynamic area bounds for nominal caliber range <span class="math-inline" data-tex="[5.56\text{ mm}, 9.0\text{ mm}]"></span>:
+<div class="math-display" data-tex="A_{\text{lower}}(c_x, c_y) = \max\left(4.0, \; 0.10 \cdot \pi \left(\frac{5.56 / 2}{s_i}\right)^2\right)"></div>
+<div class="math-display" data-tex="A_{\text{upper}}(c_x, c_y) = 5.0 \cdot \pi \left(\frac{9.0 / 2}{s_i}\right)^2"></div></li>
+<li>Rejects components outside <span class="math-inline" data-tex="[A_{\text{lower}}, A_{\text{upper}}]"></span>. Retains valid candidates and identifies best-fit nominal caliber <span class="math-inline" data-tex="c^*"></span>.</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage7&quot;]</code> (Cleaned binary mask with isolated puncture blobs).</li>
+</ul>
+<hr />
+<h3>Stage 8: Multi-Caliber Perspective Candidate Extraction</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-b">Tier B (Live Per-Shot Execution).</span></li>
+<li><strong>Purpose</strong>: Resolves sub-pixel impact center coordinates and validates geometric puncture properties.</li>
+<li><strong>Operations</strong>:<ol>
+<li><strong>Caliber-Constrained Circle Fitting</strong>: Runs 30 iterations of gradient descent to fit circle radius <span class="math-inline" data-tex="R_{\text{cal, px}} = \frac{c^* / 2}{s_i}"></span> to contour boundary points.</li>
+<li><strong>Direct Least Squares Ellipse Fitting</strong>: Solves Fitzgibbon algebraic conic eigensystem (<span class="math-inline" data-tex="4ac - b^2 = 1"></span>) to calculate eccentricity and entry angle for oblique bullet impacts.</li>
+<li><strong>Euclidean Distance Transform (EDT) Core Isolation</strong>: Identifies point of maximum interior clearance inside paper tear fringe:
+<div class="math-display" data-tex="\mathbf{c}_{\text{EDT}} = \arg\max_{(x, y) \in \Omega} \text{EDT}(x, y)"></div></li>
+<li><strong>360-Degree Radial Enclosure Gating</strong>: Samples contrast in 8 radial sectors at <span class="math-inline" data-tex="1.6 \times R_{\text{cal, px}}"></span>. Verifies that radial contrast score:
+<div class="math-display" data-tex="E_{\text{radial}} = \frac{N_{\text{valid}}}{8} \ge 0.625"></div></li>
+<li><strong>Gradient Balance Ratio (GBR)</strong>: Checks 2D radial symmetry against directional 1D edges:
+<div class="math-display" data-tex="\text{GBR} = \frac{\min\left(\sum |\nabla_x I|, \; \sum |\nabla_y I|\right)}{\max\left(\sum |\nabla_x I|, \; \sum |\nabla_y I|\right) + \epsilon} \ge 0.40"></div></li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage8&quot;]</code> (Caliber-fitted circles with caliber tags in camera frame).</li>
+</ul>
+<hr />
+<h3>Stage 9: TBAS Vector Blueprint Model Precision Alignment</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-a">Tier A (One-Time Calibration).</span></li>
+<li><strong>Purpose</strong>: Transforms vector silhouette polygons and scoring zone boundaries directly into camera pixel space.</li>
+<li><strong>Operations</strong>:<ol>
+<li>Maps vector polygon vertices from blueprint millimeters to camera pixels using homography <span class="math-inline" data-tex="H_{bp}"></span>.</li>
+<li>Builds OpenCV polygon hierarchies for nested scoring rings (ISSF concentric circles or Figure 11 polygon zones).</li>
+<li>Pre-renders diagnostic vector overlay templates for real-time scorecard generation.</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage9&quot;]</code> (Overlay of vector blueprint boundaries projected on target paper).</li>
+</ul>
+<hr />
+<h3>Stage 10: Strict Target Silhouette Mask Filtering</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-b">Tier B (Live Per-Shot Execution).</span></li>
+<li><strong>Purpose</strong>: Rejects off-target impacts, ricochets, frame punctures, and backer board debris.</li>
+<li><strong>Operations</strong>:<ol>
+<li>Tests each candidate sub-pixel center <span class="math-inline" data-tex="(c_x, c_y)"></span> against the camera-projected expanded silhouette mask (+3.0 mm dynamic physical margin).</li>
+<li>Classifies candidates inside the silhouette polygon as <strong>Accepted In-Mask Impacts</strong>.</li>
+<li>Classifies candidates outside the silhouette polygon as <strong>Rejected Off-Mask Debris</strong>.</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage10&quot;]</code> (Green markers for accepted in-mask impacts vs red cross markers for rejected off-mask noise).</li>
+</ul>
+<hr />
+<h3>Stage 11: 3-Method Deep Learning and Patch Verification</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-b">Tier B (Live Per-Shot Execution).</span></li>
+<li><strong>Purpose</strong>: Receptive field classification using a custom-trained YOLOv8s neural network model.</li>
+<li><strong>Operations</strong>:<ol>
+<li>Extracts a <span class="math-inline" data-tex="64 \times 64"></span> pixel receptive field patch around each candidate centroid.</li>
+<li>Batches all candidate patches into a single tensor array.</li>
+<li>Executes a single forward inference pass through the YOLOv8s model (<code>custom_yolov8s.pt</code>):<ul>
+<li>Predicts class label (<code>bullet_hole</code>, <code>paper_tear</code>, <code>none</code>) and confidence score.</li>
+</ul>
+</li>
+<li>Computes shape metrics:
+<div class="math-display" data-tex="\text{ShapeScore} = 0.5 \cdot \text{circularity} + 0.5 \cdot \text{solidity}"></div></li>
+<li>Approves candidates matching either criterion:<ul>
+<li>YOLO verified: <code>yolo_score &gt;= yolo_conf_thresh</code> (default: 0.20) and class is valid.</li>
+<li>Shape verified: <code>ShapeScore &gt;= 0.40</code>.</li>
+</ul>
+</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage11&quot;]</code> (Candidate patches with classification badges and confidence scores).</li>
+</ul>
+<hr />
+<h3>Stage 12: Official Verdict and Precision Scorecard Dashboard</h3>
+<ul>
+<li><strong>Execution Tier</strong>: <span class="badge badge-tier-b">Tier B (Live Per-Shot Execution).</span></li>
+<li><strong>Purpose</strong>: Evaluates match scoring rules, line-breaking gauges, dispersion metrics, and shot history.</li>
+<li><strong>Operations</strong>:<ol>
+<li><strong>Scoring Zone Assignment</strong>: Performs point-in-polygon tests (<code>cv2.pointPolygonTest</code>) from sub-pixel center to zone boundaries.</li>
+<li><strong>Tangential Line-Break Gauge Rule</strong>: If the outer radius of the bullet (<span class="math-inline" data-tex="R_{\text{cal, px}}"></span>) touches or crosses an inner boundary (<span class="math-inline" data-tex="\text{dist} \ge -R_{\text{cal, px}}"></span>), assigns the higher point score (inward line-break).</li>
+<li><strong>Precision Dispersion Metrics</strong>:<ul>
+<li><strong>Extreme Spread (ES)</strong>: Maximum Euclidean distance between any two shot centers in physical millimeters and inches:
+<div class="math-display" data-tex="\text{ES} = \max_{i &lt; j} \| \mathbf{c}_i - \mathbf{c}_j \|_2 \cdot \text{mm\_per\_pixel}"></div></li>
+<li><strong>Mean Point of Impact (MPI)</strong>: Group centroid coordinate:
+<div class="math-display" data-tex="\text{MPI} = \frac{1}{N} \sum_{k=1}^N \mathbf{c}_k"></div></li>
+<li><strong>Mean Radius (MR)</strong>: Average distance of all shots to the MPI:
+<div class="math-display" data-tex="\text{MR} = \frac{1}{N} \sum_{k=1}^N \| \mathbf{c}_k - \text{MPI} \|_2 \cdot \text{mm\_per\_pixel}"></div></li>
+</ul>
+</li>
+<li><strong>Multi-Shot Session History Tracking</strong>: Compares candidate coordinates against prior session shots. Deduplicates existing impacts using a spatial distance threshold (<span class="math-inline" data-tex="0.85 \times R_{\text{cal, px}}"></span>).</li>
+</ol>
+</li>
+<li><strong>Diagnostic Output</strong>: <code>visuals[&quot;stage12&quot;]</code> (Official target overlay showing scored hits, zone values, and Extreme Spread baseline line).</li>
+</ul>
+<hr />
+<h2>4. Performance Profile and Latency Budgets</h2>
+<p>The following table summarizes execution latencies measured on standard target imagery (<span class="math-inline" data-tex="1920 \times 1080"></span> resolution):</p>
+<table>
+<thead>
+<tr>
+  <th style="text-align:left">Stage</th>
+  <th style="text-align:left">Operation Description</th>
+  <th style="text-align:left">Execution Tier</th>
+  <th style="text-align:left">Latency (CUDA GPU)</th>
+  <th style="text-align:left">Latency (AVX2 CPU)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td style="text-align:left"><strong>Stage 1</strong></td>
+  <td style="text-align:left">Optical Frame Ingestion &amp; Buffer Drain</td>
+  <td style="text-align:left">Tier A / B</td>
+  <td style="text-align:left">1.8 ms</td>
+  <td style="text-align:left">2.1 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 2</strong></td>
+  <td style="text-align:left">AprilTag / SIFT Target Registration</td>
+  <td style="text-align:left">Tier A (Once)</td>
+  <td style="text-align:left">65.0 ms</td>
+  <td style="text-align:left">82.0 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 3</strong></td>
+  <td style="text-align:left">Subpixel Camera Vibration Alignment</td>
+  <td style="text-align:left">Tier B (Per-Shot)</td>
+  <td style="text-align:left">7.5 ms</td>
+  <td style="text-align:left">11.2 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 4</strong></td>
+  <td style="text-align:left">Silhouette &amp; 2-Stage Domain Split</td>
+  <td style="text-align:left">Tier A (Once)</td>
+  <td style="text-align:left">18.0 ms</td>
+  <td style="text-align:left">24.0 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 5</strong></td>
+  <td style="text-align:left">Method C Scale-Space Hessian Curvature</td>
+  <td style="text-align:left">Tier B (Per-Shot)</td>
+  <td style="text-align:left"><strong>8.5 ms</strong></td>
+  <td style="text-align:left"><strong>28.0 ms</strong></td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 6</strong></td>
+  <td style="text-align:left">Analytic Jacobian Scale Field <span class="math-inline" data-tex="S(x,y)"></span></td>
+  <td style="text-align:left">Tier A (Once)</td>
+  <td style="text-align:left">32.0 ms</td>
+  <td style="text-align:left">45.0 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 7</strong></td>
+  <td style="text-align:left">Perspective Scale Gating (Zero-Loss)</td>
+  <td style="text-align:left">Tier B (Per-Shot)</td>
+  <td style="text-align:left">2.0 ms</td>
+  <td style="text-align:left">2.5 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 8</strong></td>
+  <td style="text-align:left">Multi-Caliber Candidate Extraction</td>
+  <td style="text-align:left">Tier B (Per-Shot)</td>
+  <td style="text-align:left">4.2 ms</td>
+  <td style="text-align:left">5.8 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 9</strong></td>
+  <td style="text-align:left">TBAS Vector Blueprint Model Alignment</td>
+  <td style="text-align:left">Tier A (Once)</td>
+  <td style="text-align:left">1.5 ms</td>
+  <td style="text-align:left">2.0 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 10</strong></td>
+  <td style="text-align:left">Strict Silhouette Boundary Filter</td>
+  <td style="text-align:left">Tier B (Per-Shot)</td>
+  <td style="text-align:left">0.8 ms</td>
+  <td style="text-align:left">1.1 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 11</strong></td>
+  <td style="text-align:left">Batched YOLOv8s Patch Verification</td>
+  <td style="text-align:left">Tier B (Per-Shot)</td>
+  <td style="text-align:left"><strong>6.5 ms</strong></td>
+  <td style="text-align:left"><strong>14.0 ms</strong></td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>Stage 12</strong></td>
+  <td style="text-align:left">Scorecard, Line-Break &amp; Extreme Spread</td>
+  <td style="text-align:left">Tier B (Per-Shot)</td>
+  <td style="text-align:left">1.2 ms</td>
+  <td style="text-align:left">1.5 ms</td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>TOTAL</strong></td>
+  <td style="text-align:left"><strong>Tier A (One-Time Baseline Calibration)</strong></td>
+  <td style="text-align:left"><strong>Tier A</strong></td>
+  <td style="text-align:left"><strong>~120 ms</strong></td>
+  <td style="text-align:left"><strong>~155 ms</strong></td>
+</tr>
+<tr>
+  <td style="text-align:left"><strong>TOTAL</strong></td>
+  <td style="text-align:left"><strong>Tier B (Per-Shot Evaluation)</strong></td>
+  <td style="text-align:left"><strong>Tier B</strong></td>
+  <td style="text-align:left"><strong>~32 ms</strong></td>
+  <td style="text-align:left"><strong>~66 ms</strong></td>
+</tr>
+</tbody>
+</table>
+<p><div class="callout callout-note"><div class="callout-title"><span class="callout-icon">ℹ</span> NOTE</div><div class="callout-body">In live shooting drills (`pipeline_mode="tiered"`), Tier A runs once when establishing the baseline. Every subsequent live shot processes through Tier B in approximately 32 ms on GPU systems and under 70 ms on CPU systems.</div></div></p>
+<hr />
+<h2>5. REST API Specification</h2>
+<p>The FastAPI router in <a href="../../backend/app/routers/pipeline.py"><code>backend/app/routers/pipeline.py</code></a> exposes the modern pipeline engine:</p>
+<h3>5.1 POST <code>/api/v1/pipeline/calibrate</code></h3>
+<p>Triggers Tier A baseline target calibration.</p>
+<p><strong>Request Payload (<code>PipelineCalibrateRequest</code>)</strong>:</p>
+<pre><code class="language-json">{
+  &quot;baseline_image&quot;: &quot;001-20261001181635292.png&quot;,
+  &quot;blueprint_id&quot;: &quot;bp_target_lab&quot;,
+  &quot;registration_mode&quot;: &quot;auto&quot;,
+  &quot;bullet_caliber_mm&quot;: 7.62,
+  &quot;silhouette_margin_mm&quot;: 3.0,
+  &quot;differencing_mode&quot;: &quot;hessian_only&quot;
+}
+</code></pre>
+<p><strong>Response Payload</strong>:</p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;status&quot;: &quot;calibrated&quot;,
+  &quot;baseline_filename&quot;: &quot;001-20261001181635292.png&quot;,
+  &quot;blueprint_id&quot;: &quot;bp_target_lab&quot;,
+  &quot;detection_method&quot;: &quot;AprilTag Fiducial Alignment&quot;,
+  &quot;use_apriltag&quot;: true,
+  &quot;tags_detected&quot;: 4,
+  &quot;live_mm_px&quot;: 0.7852,
+  &quot;live_px_mm&quot;: 1.2735,
+  &quot;zones_count&quot;: 5,
+  &quot;calibration_time_ms&quot;: 128.45,
+  &quot;stage_latencies&quot;: {
+    &quot;stage2_apriltag&quot;: 64.2,
+    &quot;stage4_domain&quot;: 18.5,
+    &quot;stage6_method_b&quot;: 32.1,
+    &quot;stage9_tbas_p5&quot;: 1.5
+  }
+}
+</code></pre>
+<hr />
+<h3>5.2 POST <code>/api/v1/pipeline/run</code></h3>
+<p>Executes Tier B per-shot ballistics evaluation or diagnostic full-DAG recompute.</p>
+<p><strong>Request Payload (<code>PipelineRunRequest</code>)</strong>:</p>
+<pre><code class="language-json">{
+  &quot;pipeline_mode&quot;: &quot;tiered&quot;,
+  &quot;baseline_image&quot;: &quot;001-20261001181635292.png&quot;,
+  &quot;current_image&quot;: &quot;001-20261001181838521.png&quot;,
+  &quot;differencing_mode&quot;: &quot;hessian_only&quot;,
+  &quot;registration_mode&quot;: &quot;auto&quot;,
+  &quot;bullet_caliber_mm&quot;: 7.62,
+  &quot;yolo_conf_thresh&quot;: 0.20,
+  &quot;scorecard_filter&quot;: &quot;All Approved (Both)&quot;,
+  &quot;show_extreme_spread&quot;: true,
+  &quot;force_all&quot;: false
+}
+</code></pre>
+<p><strong>Key Response Fields</strong>:</p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;recompute_info&quot;: {
+    &quot;tier&quot;: &quot;per_shot_evaluation&quot;,
+    &quot;pipeline_mode&quot;: &quot;tiered&quot;,
+    &quot;recomputed_stages&quot;: [1, 3, 5, 7, 8, 10, 11, 12],
+    &quot;cached_stages&quot;: [2, 4, 6, 9],
+    &quot;recompute_time_ms&quot;: 32.4
+  },
+  &quot;latencies&quot;: {
+    &quot;stage1_ingestion&quot;: 1.8,
+    &quot;stage3_motion&quot;: 7.5,
+    &quot;stage5_method_a&quot;: 8.5,
+    &quot;stage7_morphology&quot;: 2.0,
+    &quot;stage8_candidates&quot;: 4.2,
+    &quot;stage10_silhouette_filter&quot;: 0.8,
+    &quot;stage11_verification&quot;: 6.5,
+    &quot;stage12_scorecard&quot;: 1.1,
+    &quot;total_pipeline_ms&quot;: 32.4
+  },
+  &quot;kpis&quot;: {
+    &quot;total_score&quot;: 48,
+    &quot;max_possible&quot;: 50,
+    &quot;accuracy_pct&quot;: 96.0,
+    &quot;shots_count&quot;: 5,
+    &quot;extreme_spread_mm&quot;: 24.35,
+    &quot;extreme_spread_in&quot;: 0.96,
+    &quot;mean_radius_mm&quot;: 8.12,
+    &quot;pixels_per_mm&quot;: 1.274
+  }
+}
+</code></pre>
+<hr />
+<h3>5.3 GET <code>/api/v1/pipeline/session_info</code></h3>
+<p>Returns current baseline session state and verification status.</p>
+<hr />
+<h3>5.4 POST <code>/api/v1/pipeline/clear_history</code></h3>
+<p>Clears accumulated shot history cache and resets run counter.</p>
+<hr />
+<h2>6. Verification and Testing</h2>
+<p>To verify pipeline integrity, run the automated test suite from the backend directory:</p>
+<pre><code class="language-powershell"># Run unit tests for modern pipeline engine
+pytest backend/tests/test_pipeline_engine.py -v
+
+# Run dry check verification script
+python backend/dry_check.py
+</code></pre>
+
+</div>
+
+</div>
+
+<script>
+// 1. Render KaTeX Math
+document.querySelectorAll('.math-display').forEach(el => {
+    const tex = el.getAttribute('data-tex');
+    try {
+        katex.render(tex, el, { displayMode: true, throwOnError: false });
+    } catch(e) {
+        console.error("KaTeX Display Error:", e);
+        el.textContent = '$$' + tex + '$$';
+    }
+});
+
+document.querySelectorAll('.math-inline').forEach(el => {
+    const tex = el.getAttribute('data-tex');
+    try {
+        katex.render(tex, el, { displayMode: false, throwOnError: false });
+    } catch(e) {
+        console.error("KaTeX Inline Error:", e);
+        el.textContent = '$' + tex + '$';
+    }
+});
+
+// 2. Initialize Mermaid
+mermaid.initialize({
+    startOnLoad: true,
+    theme: 'default',
+    themeVariables: {
+        fontFamily: 'Inter, sans-serif',
+        fontSize: '12px',
+        primaryColor: '#ffffff',
+        primaryBorderColor: '#94a3b8',
+        primaryTextColor: '#0f172a',
+        lineColor: '#475569',
+        secondaryColor: '#f8fafc',
+        tertiaryColor: '#ffffff'
+    },
+    sequence: {
+        useMaxWidth: true,
+        showSequenceNumbers: true,
+        actorFontSize: 11,
+        messageFontSize: 10,
+        noteFontSize: 9,
+        width: 130,
+        boxMargin: 8
+    },
+    flowchart: {
+        useMaxWidth: true,
+        htmlLabels: true,
+        curve: 'basis',
+        nodeSpacing: 35,
+        rankSpacing: 35
+    }
+});
+</script>
+
+</body>
+</html>

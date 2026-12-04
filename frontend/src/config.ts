@@ -4,20 +4,21 @@
 
 const getBackendUrl = (): string => {
   let port = "8000";
+  let protocol = "http:";
   if (process.env.NEXT_PUBLIC_BACKEND_URL) {
     try {
       const url = new URL(process.env.NEXT_PUBLIC_BACKEND_URL);
       if (url.port) port = url.port;
+      if (url.protocol) protocol = url.protocol;
     } catch (e) {
       // Ignore
     }
   }
 
   if (typeof window !== "undefined") {
-    const hostname = window.location.hostname;
-    // Map localhost to 127.0.0.1 to avoid IPv6 [::1] connection issues on Windows
-    const targetHost = hostname === "localhost" ? "127.0.0.1" : hostname;
-    return `http://${targetHost}:${port}`;
+    const hostname = window.location.hostname || "localhost";
+    const proto = window.location.protocol === "https:" ? "https:" : protocol;
+    return `${proto}//${hostname}:${port}`;
   }
 
   if (process.env.NEXT_PUBLIC_BACKEND_URL) {
@@ -47,10 +48,8 @@ const getWsUrl = (backendUrl: string): string => {
 
   if (typeof window !== "undefined") {
     const hostname = window.location.hostname;
-    // Map localhost to 127.0.0.1 to avoid IPv6 [::1] connection issues on Windows
-    const targetHost = hostname === "localhost" ? "127.0.0.1" : hostname;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${protocol}//${targetHost}:${port}`;
+    return `${protocol}//${hostname}:${port}`;
   }
 
   if (process.env.NEXT_PUBLIC_WS_URL) {
@@ -62,4 +61,5 @@ const getWsUrl = (backendUrl: string): string => {
 };
 
 export const BACKEND_URL = getBackendUrl();
+export const API_V1_URL = `${BACKEND_URL}/api/v1`;
 export const WS_URL = getWsUrl(BACKEND_URL);

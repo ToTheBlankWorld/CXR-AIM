@@ -38,6 +38,7 @@ interface TargetDefinition {
   bullet_compatibility: string[];
   decimal_scoring_supported: boolean;
   preview_url?: string | null;
+  thumbnail_url?: string | null;
 }
 
 interface TargetPreviewProps {
@@ -139,9 +140,9 @@ function SVGPreview({ target }: { target: TargetDefinition }) {
         </svg>
         
         {/* Target details footer overlay */}
-        <div className="mt-2 text-center text-[10px] leading-tight text-text-disabled">
-          <p className="font-bold text-text-primary uppercase text-[9px]">{target.name}</p>
-          <p className="text-[8px] text-text-disabled mt-0.5">{target.width_mm}x{target.height_mm} mm (Rectangular)</p>
+        <div className="mt-2 text-center text-[11px] leading-tight text-text-disabled">
+          <p className="font-bold text-text-primary uppercase text-[11px]">{target.name}</p>
+          <p className="text-[11px] text-text-disabled mt-0.5">{target.width_mm}x{target.height_mm} mm (Rectangular)</p>
         </div>
       </div>
     );
@@ -197,9 +198,9 @@ function SVGPreview({ target }: { target: TargetDefinition }) {
       </svg>
       
       {/* Target details footer overlay */}
-      <div className="mt-2 text-center text-[10px] leading-tight text-text-disabled">
-        <p className="font-bold text-text-primary uppercase text-[9px]">{target.name}</p>
-        <p className="text-[8px] text-text-disabled mt-0.5">{target.width_mm}x{target.height_mm} mm</p>
+      <div className="mt-2 text-center text-[11px] leading-tight text-text-disabled">
+        <p className="font-bold text-text-primary uppercase text-[11px]">{target.name}</p>
+        <p className="text-[11px] text-text-disabled mt-0.5">{target.width_mm}x{target.height_mm} mm</p>
       </div>
     </div>
   );

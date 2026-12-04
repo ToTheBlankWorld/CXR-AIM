@@ -1,17 +1,32 @@
 "use client";
 import { BACKEND_URL, WS_URL } from "@/config";
 
-import React, { useEffect, useState, useRef } from "react";
-import { useStore, Shot, Session, Candidate } from "@/store/useStore";
-import { getDeterministicMockShots } from "@/store/mockData";
+import React, { useEffect, useState, useRef, useCallback } from "react";
+import { useStore, Shot, Session, Candidate, type ViewRole } from "@/store/useStore";
+import { getDeterministicMockShots, getTargetNumber } from "@/store/mockData";
 import ShooterDashboard from "@/components/dashboard/ShooterDashboard";
 import TechnicianDashboard from "@/components/dashboard/TechnicianDashboard";
 import InstructorDashboard from "@/components/dashboard/InstructorDashboard";
-import ConnectionStatus from "@/components/dashboard/ConnectionStatus";
-import TargetPreview from "@/components/dashboard/TargetPreview";
+import AdminPanel, { type AdminTab } from "@/components/dashboard/AdminPanel";
+import NewSessionWizard from "@/components/dashboard/NewSessionWizard";
+import ManageTargetsModal from "@/components/dashboard/ManageTargetsModal";
+import { AppShellHeader } from "@/components/shell/app-shell-header";
+import { InstructorWorkspaceNav } from "@/components/shell/instructor-workspace-nav";
+import { RoleHotbar, type HotbarSection } from "@/components/shell/role-hotbar";
+import { logout, fetchMe, redirectToLogin } from "@/lib/auth";
+import { fetchActiveSessions } from "@/lib/activeSession";
+import { closeSessionRequest } from "@/lib/sessionActions";
+import { createLatestOnlyGuard, type LatestOnlyGuard } from "@/lib/latestOnlyGuard";
+import { parseSessionClosedEvent, sessionClosedAppliesTo } from "@/lib/sessionClosedEvent";
+import { loadSessionDetails } from "@/lib/sessionDetails";
+import { PREVIEW_VIEW_ROLES, readSavedViewRole, resolveViewRoleAfterAuth } from "@/lib/viewRole";
+import { submitShotValidity, fetchReviewQueue } from "@/lib/reviewActions";
+import { Trash } from "lucide-react";
 import ToastHost, { ToastItem, ToastVariant } from "@/components/dashboard/ToastHost";
+import { alertDialog, confirmDialog } from "@/components/ui/confirm-dialog";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { playCaptureSound, playSuccessSound, playNeutralSound, playErrorSound } from "@/lib/sound";
-import { PlusCircle, Upload, Play, Terminal, CircleCheck, AlertTriangle, Trash, Users, ShieldAlert, Eye, Camera, Flame, Menu, X, ChevronDown, ChevronUp, Sun, Moon } from "lucide-react";
+import { applyThemeClass, persistThemePref, readThemePref, ThemePref } from "@/lib/theme";
 
 export default function DashboardPage() {
   const {
@@ -30,17 +45,128 @@ export default function DashboardPage() {
     setCandidates,
     userRole,
     setUserRole,
-    updateShot
+    updateShot,
+    user,
+    isAuthenticated,
+    authInitialized,
+    setAuth,
+    setAuthInitialized
   } = useStore();
 
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [activeShooterCandidate, setActiveShooterCandidate] = useState<any | null>(null);
-  const [instructorTab, setInstructorTab] = useState<"session" | "review">("session");
-  const [reviewShots, setReviewShots] = useState<Shot[]>([]);
-  const [activeUnitShooters, setActiveUnitShooters] = useState<any[]>([]);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemePref>("system");
+  const [isMounted, setIsMounted] = useState(false);
 
-  // Toast + sound alert system (ported from CXR-AIM).
+  useEffect(() => {
+    setIsMounted(true);
+    // Kiosk preview restore (unchanged behavior): a signed-out visitor may
+    // preview the three field workspaces. The saved value is a view
+    // preference, not authorization; the developer (administrator) view is
+    // deliberately not part of this pre-auth restore — it is restored after
+    // the authoritative /auth/me answer below (Stage 4-N).
+    const savedRole = readSavedViewRole();
+    if (savedRole !== null && PREVIEW_VIEW_ROLES.includes(savedRole)) {
+      setUserRole(savedRole);
+    }
+  }, [setUserRole]);
+
+  // Auth init — restore session on load
+  useEffect(() => {
+    if (authInitialized) return;
+
+    fetchMe().then((u) => {
+      // null is the backend's explicit "no session" (401); anything else
+      // here is a confirmed account.
+      setAuth(u);
+      setAuthInitialized(true);
+      if (!u) {
+        redirectToLogin();
+      }
+    }).catch((error) => {
+      // Network failure, server restart or malformed payload — a failed
+      // lookup, not an explicit sign-out answer. Keep auth state as-is
+      // without falsely redirecting to /login during server reload.
+      console.warn("Auth check failed; auth state kept as-is:", error);
+    });
+  }, [authInitialized, setAuth, setAuthInitialized]);
+
+  // Restore/lock the workspace view once the authoritative /auth/me answer
+  // is known (Stage 4-N): non-developers are locked to their real account
+  // role (a saved preview can never override it), while a developer gets
+  // the saved view back — including the administrator view, which the
+  // pre-auth kiosk restore does not apply — defaulting to the developer
+  // workspace. A failed/absent auth answer forces nothing.
+  useEffect(() => {
+    const resolved = resolveViewRoleAfterAuth(user?.role ?? null, readSavedViewRole());
+    if (resolved !== null && userRole !== resolved) setUserRole(resolved);
+  }, [user, userRole, setUserRole]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logout();
+    } catch (e) {
+      console.warn("Logout request failed:", e);
+    }
+    setAuth(null);
+    redirectToLogin();
+  }, [setAuth]);
+
+  // Session expiration watcher: intercept 401 API responses & monitor focus/interval
+  useEffect(() => {
+    const handleCheckSession = async () => {
+      if (!authInitialized) return;
+      try {
+        const u = await fetchMe();
+        if (!u) {
+          redirectToLogin();
+        } else if (u.id !== user?.id) {
+          setAuth(u);
+        }
+      } catch {
+        // Network offline / server transient error — don't treat as logout
+      }
+    };
+
+    const handleFocus = () => {
+      void handleCheckSession();
+    };
+
+    window.addEventListener("focus", handleFocus);
+    const intervalId = window.setInterval(handleCheckSession, 60000);
+
+    // Intercept 401 API responses
+    const originalFetch = window.fetch;
+    const interceptedFetch: typeof window.fetch = async (...args) => {
+      const response = await originalFetch(...args);
+      if (response.status === 401) {
+        const input = args[0];
+        const url = typeof input === "string" ? input : (input instanceof Request ? input.url : String(input));
+        if (!url.includes("/auth/login") && !url.includes("/auth/signup") && !url.includes("/auth/me")) {
+          redirectToLogin();
+        }
+      }
+      return response;
+    };
+    window.fetch = interceptedFetch;
+
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      window.clearInterval(intervalId);
+      if (window.fetch === interceptedFetch) {
+        window.fetch = originalFetch;
+      }
+    };
+  }, [authInitialized, user, setAuth]);
+
+    const [activeShooterCandidate, setActiveShooterCandidate] = useState<any | null>(null);
+  const [instructorTab, setInstructorTab] = useState<"session" | "review">("session");
+  const [adminTab, setAdminTab] = useState<AdminTab>("users");
+  const [reviewShots, setReviewShots] = useState<Shot[]>([]);
+  const [reviewQueueError, setReviewQueueError] = useState<string | null>(null);
+  const [unitRosterError, setUnitRosterError] = useState(false);
+  const [activeUnitShooters, setActiveUnitShooters] = useState<any[]>([]);
+  const [laneStates, setLaneStates] = useState<{ [lane: number]: any }>({});
+
+  // Toast + sound alert system
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const dismissToast = (id: number) => setToasts((prev) => prev.filter((t) => t.id !== id));
   const notify = (variant: ToastVariant, title: string, message?: string) => {
@@ -52,79 +178,457 @@ export default function DashboardPage() {
     else playNeutralSound();
   };
 
+  // Initialize laneStates when activeUnitShooters or activeSession changes
   useEffect(() => {
-    const savedTheme = localStorage.getItem("pilss-theme") as "dark" | "light" | null;
-    const initialTheme = savedTheme || "dark";
-    setTheme(initialTheme);
-    if (initialTheme === "light") {
-      document.documentElement.classList.add("light");
-      document.body.classList.add("light");
-    } else {
-      document.documentElement.classList.remove("light");
-      document.body.classList.remove("light");
+    if (!activeSession) {
+      setLaneStates({});
+      return;
     }
-    // Dispatch custom theme change event to trigger updates
-    window.dispatchEvent(new Event("pilss-theme-change"));
+
+    const saved = localStorage.getItem(`taris_lane_states_${activeSession.id}`) ?? localStorage.getItem(`pilss_lane_states_${activeSession.id}`);
+    if (saved) {
+      try {
+        setLaneStates(JSON.parse(saved));
+        return;
+      } catch (e) {
+        console.error("Failed to parse saved lane states:", e);
+      }
+    }
+
+    if (activeUnitShooters.length === 0) return;
+
+    const initialStates: { [lane: number]: any } = {};
+    const laneGroups: { [lane: number]: any[] } = {};
+
+    activeUnitShooters.forEach(s => {
+      if (s.lane !== undefined && s.lane !== null) {
+        if (!laneGroups[s.lane]) laneGroups[s.lane] = [];
+        laneGroups[s.lane].push(s);
+      }
+    });
+
+    Object.entries(laneGroups).forEach(([laneStr, shooters]) => {
+      const laneNum = parseInt(laneStr);
+      // Sort shooters deterministically by ID to assign Initial Shooter vs Buddy
+      const sorted = [...shooters].sort((a, b) => a.id.localeCompare(b.id));
+      initialStates[laneNum] = {
+        lane: laneNum,
+        shooterId: sorted[0]?.id || null,
+        buddyId: sorted[1]?.id || null,
+        round: 1,
+        groupingStatus: "Not Started",
+        applicationStatus: "Not Started",
+        snapStatus: "Not Started",
+        movingStatus: "Not Started",
+        groupingStartedAt: null,
+        groupingEndedAt: null,
+        applicationStartedAt: null,
+        applicationEndedAt: null,
+        snapStartedAt: null,
+        snapEndedAt: null,
+        movingStartedAt: null,
+        movingEndedAt: null
+      };
+    });
+
+    setLaneStates(initialStates);
+  }, [activeUnitShooters, activeSession]);
+
+  // Persist laneStates changes to localStorage
+  useEffect(() => {
+    if (activeSession && Object.keys(laneStates).length > 0) {
+      localStorage.setItem(`taris_lane_states_${activeSession.id}`, JSON.stringify(laneStates));
+      localStorage.setItem(`pilss_lane_states_${activeSession.id}`, JSON.stringify(laneStates));
+    }
+  }, [laneStates, activeSession]);
+
+  // Range control actions
+  const handleStartGrouping = async (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    if (laneState.applicationStatus === "Active" || laneState.snapStatus === "Active" || laneState.movingStatus === "Active") {
+      void alertDialog({
+        title: "Phase already active",
+        description: "Cannot start Grouping while another phase is active.",
+        tone: "warning",
+      });
+      return;
+    }
+
+    if (laneState.groupingStatus === "Completed") {
+      const confirmReset = await confirmDialog({
+        title: "Restart Grouping?",
+        description: "Are you sure you want to restart the Grouping phase? This will reset the shot count progress for the current shooter.",
+        confirmLabel: "Restart phase",
+        tone: "warning",
+      });
+      if (!confirmReset) return;
+    }
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} started Grouping phase.`);
+    setLaneStates(prev => ({
+      ...prev,
+      [laneNum]: {
+        ...prev[laneNum],
+        groupingStatus: "Active",
+        groupingStartedAt: new Date().toISOString(),
+        groupingEndedAt: null
+      }
+    }));
+  };
+
+  const handleEndGrouping = async (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    const expectedCount = activeSession?.bullets_per_drill || 5;
+    const phaseShots = shots.filter(
+      s => s.lane === laneNum &&
+           s.shooter_id === laneState.shooterId &&
+           laneState.groupingStartedAt &&
+           new Date(s.created_at).getTime() >= new Date(laneState.groupingStartedAt).getTime() &&
+           s.is_valid
+    );
+    const detectedCount = phaseShots.length;
+
+    if (detectedCount < expectedCount) {
+      const diff = expectedCount - detectedCount;
+      const confirmEnd = await confirmDialog({
+        title: "Rounds not detected",
+        description: `${diff} expected round${diff > 1 ? "s were" : " was"} not detected. Continue anyway?`,
+        confirmLabel: "Continue anyway",
+        tone: "warning",
+      });
+      if (!confirmEnd) return;
+    }
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} completed Grouping phase. Detected ${detectedCount}/${expectedCount} shots.`);
+    setLaneStates(prev => ({
+      ...prev,
+      [laneNum]: {
+        ...prev[laneNum],
+        groupingStatus: "Completed",
+        groupingEndedAt: new Date().toISOString()
+      }
+    }));
+  };
+
+  const handleStartApplication = async (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    if (laneState.groupingStatus === "Active" || laneState.snapStatus === "Active" || laneState.movingStatus === "Active") {
+      void alertDialog({
+        title: "Phase already active",
+        description: "Cannot start Application while another phase is active.",
+        tone: "warning",
+      });
+      return;
+    }
+
+    if (laneState.applicationStatus === "Completed") {
+      const confirmReset = await confirmDialog({
+        title: "Restart Application?",
+        description: "Are you sure you want to restart the Application phase? This will reset the shot count progress for the current shooter.",
+        confirmLabel: "Restart phase",
+        tone: "warning",
+      });
+      if (!confirmReset) return;
+    }
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} started Application phase.`);
+    setLaneStates(prev => ({
+      ...prev,
+      [laneNum]: {
+        ...prev[laneNum],
+        applicationStatus: "Active",
+        applicationStartedAt: new Date().toISOString(),
+        applicationEndedAt: null
+      }
+    }));
+  };
+
+  const handleEndApplication = async (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    const expectedCount = activeSession?.bullets_per_drill || 5;
+    const phaseShots = shots.filter(
+      s => s.lane === laneNum &&
+           s.shooter_id === laneState.shooterId &&
+           laneState.applicationStartedAt &&
+           new Date(s.created_at).getTime() >= new Date(laneState.applicationStartedAt).getTime() &&
+           s.is_valid
+    );
+    const detectedCount = phaseShots.length;
+
+    if (detectedCount < expectedCount) {
+      const diff = expectedCount - detectedCount;
+      const confirmEnd = await confirmDialog({
+        title: "Rounds not detected",
+        description: `${diff} expected round${diff > 1 ? "s were" : " was"} not detected. Continue anyway?`,
+        confirmLabel: "Continue anyway",
+        tone: "warning",
+      });
+      if (!confirmEnd) return;
+    }
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} completed Application phase. Detected ${detectedCount}/${expectedCount} shots.`);
+    setLaneStates(prev => ({
+      ...prev,
+      [laneNum]: {
+        ...prev[laneNum],
+        applicationStatus: "Completed",
+        applicationEndedAt: new Date().toISOString()
+      }
+    }));
+  };
+
+  const handleStartSnap = async (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    if (laneState.groupingStatus === "Active" || laneState.applicationStatus === "Active" || laneState.movingStatus === "Active") {
+      void alertDialog({
+        title: "Phase already active",
+        description: "Cannot start Snap while another phase is active.",
+        tone: "warning",
+      });
+      return;
+    }
+
+    if (laneState.snapStatus === "Completed") {
+      const confirmReset = await confirmDialog({
+        title: "Restart Snap?",
+        description: "Are you sure you want to restart the Snap phase? This will reset the shot count progress for the current shooter.",
+        confirmLabel: "Restart phase",
+        tone: "warning",
+      });
+      if (!confirmReset) return;
+    }
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} started Snap phase.`);
+    setLaneStates(prev => ({
+      ...prev,
+      [laneNum]: {
+        ...prev[laneNum],
+        snapStatus: "Active",
+        snapStartedAt: new Date().toISOString(),
+        snapEndedAt: null
+      }
+    }));
+  };
+
+  const handleEndSnap = async (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    const expectedCount = activeSession?.bullets_per_drill || 5;
+    const phaseShots = shots.filter(
+      s => s.lane === laneNum &&
+           s.shooter_id === laneState.shooterId &&
+           laneState.snapStartedAt &&
+           new Date(s.created_at).getTime() >= new Date(laneState.snapStartedAt).getTime() &&
+           s.is_valid
+    );
+    const detectedCount = phaseShots.length;
+
+    if (detectedCount < expectedCount) {
+      const diff = expectedCount - detectedCount;
+      const confirmEnd = await confirmDialog({
+        title: "Rounds not detected",
+        description: `${diff} expected round${diff > 1 ? "s were" : " was"} not detected. Continue anyway?`,
+        confirmLabel: "Continue anyway",
+        tone: "warning",
+      });
+      if (!confirmEnd) return;
+    }
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} completed Snap phase. Detected ${detectedCount}/${expectedCount} shots.`);
+    setLaneStates(prev => ({
+      ...prev,
+      [laneNum]: {
+        ...prev[laneNum],
+        snapStatus: "Completed",
+        snapEndedAt: new Date().toISOString()
+      }
+    }));
+  };
+
+  const handleStartMoving = async (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    if (laneState.groupingStatus === "Active" || laneState.applicationStatus === "Active" || laneState.snapStatus === "Active") {
+      void alertDialog({
+        title: "Phase already active",
+        description: "Cannot start Moving while another phase is active.",
+        tone: "warning",
+      });
+      return;
+    }
+
+    if (laneState.movingStatus === "Completed") {
+      const confirmReset = await confirmDialog({
+        title: "Restart Moving?",
+        description: "Are you sure you want to restart the Moving phase? This will reset the shot count progress for the current shooter.",
+        confirmLabel: "Restart phase",
+        tone: "warning",
+      });
+      if (!confirmReset) return;
+    }
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} started Moving phase.`);
+    setLaneStates(prev => ({
+      ...prev,
+      [laneNum]: {
+        ...prev[laneNum],
+        movingStatus: "Active",
+        movingStartedAt: new Date().toISOString(),
+        movingEndedAt: null
+      }
+    }));
+  };
+
+  const handleEndMoving = async (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    const expectedCount = activeSession?.bullets_per_drill || 5;
+    const phaseShots = shots.filter(
+      s => s.lane === laneNum &&
+           s.shooter_id === laneState.shooterId &&
+           laneState.movingStartedAt &&
+           new Date(s.created_at).getTime() >= new Date(laneState.movingStartedAt).getTime() &&
+           s.is_valid
+    );
+    const detectedCount = phaseShots.length;
+
+    if (detectedCount < expectedCount) {
+      const diff = expectedCount - detectedCount;
+      const confirmEnd = await confirmDialog({
+        title: "Rounds not detected",
+        description: `${diff} expected round${diff > 1 ? "s were" : " was"} not detected. Continue anyway?`,
+        confirmLabel: "Continue anyway",
+        tone: "warning",
+      });
+      if (!confirmEnd) return;
+    }
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} completed Moving phase. Detected ${detectedCount}/${expectedCount} shots.`);
+    setLaneStates(prev => ({
+      ...prev,
+      [laneNum]: {
+        ...prev[laneNum],
+        movingStatus: "Completed",
+        movingEndedAt: new Date().toISOString()
+      }
+    }));
+  };
+
+  const handleSwapRoles = (laneNum: number) => {
+    const laneState = laneStates[laneNum];
+    if (!laneState) return;
+
+    const shooterObj = activeUnitShooters.find(s => s.id === laneState.shooterId);
+    const buddyObj = activeUnitShooters.find(s => s.id === laneState.buddyId);
+    const shooterName = shooterObj ? shooterObj.name : `Shooter ${laneState.shooterId}`;
+    const buddyName = buddyObj ? buddyObj.name : `Shooter ${laneState.buddyId}`;
+
+    addLog(`Lane ${laneNum.toString().padStart(2, "0")} swapped roles: ${buddyName} is now the Shooter (Round ${laneState.round + 1}).`);
+
+    setLaneStates(prev => {
+      const current = prev[laneNum];
+      return {
+        ...prev,
+        [laneNum]: {
+          ...current,
+          shooterId: current.buddyId,
+          buddyId: current.shooterId,
+          round: current.round + 1,
+          groupingStatus: "Not Started",
+          applicationStatus: "Not Started",
+          snapStatus: "Not Started",
+          movingStatus: "Not Started",
+          groupingStartedAt: null,
+          groupingEndedAt: null,
+          applicationStartedAt: null,
+          applicationEndedAt: null,
+          snapStartedAt: null,
+          snapEndedAt: null,
+          movingStartedAt: null,
+          movingEndedAt: null
+        }
+      };
+    });
+  };
+
+  useEffect(() => {
+    setTheme(readThemePref());
   }, []);
 
+  // Single writer for the dashboard route: applies stored/OS TARIS mode
+  // and follows OS changes live while SYSTEM is selected. The layout
+  // boot (theme-init) covers first paint on every route.
+  useEffect(() => {
+    return applyThemeClass(theme);
+  }, [theme]);
+
   const toggleTheme = () => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
+    const order: ThemePref[] = ["dark", "light", "system"];
+    const nextTheme = order[(order.indexOf(theme) + 1) % order.length];
     setTheme(nextTheme);
-    localStorage.setItem("pilss-theme", nextTheme);
-    if (nextTheme === "light") {
-      document.documentElement.classList.add("light");
-      document.body.classList.add("light");
-    } else {
-      document.documentElement.classList.remove("light");
-      document.body.classList.remove("light");
-    }
-    // Dispatch custom theme change event to trigger updates
-    window.dispatchEvent(new Event("pilss-theme-change"));
+    persistThemePref(nextTheme);
   };
 
   useEffect(() => {
     const fetchShooters = async () => {
+      // Stage 4-A: no fabricated roster. Without a session (or without a
+      // unit number) there are no real unit shooters to show, and a
+      // failed request is surfaced as a failure — never replaced with
+      // mock people.
       if (!activeSession?.unit_number) {
         setActiveUnitShooters([]);
+        setUnitRosterError(false);
         return;
       }
       try {
-        const res = await fetch(`${BACKEND_URL}/api/v1/units/${activeSession.unit_number}/shooters`);
-        if (res.ok) {
-          const data = await res.json();
-          setActiveUnitShooters(data);
-          if (data.length > 0) {
-            setActiveShooterCandidate((prev: any) => prev || data[0]);
-          }
-        } else {
-          const mockShooters = getUnitCandidates(activeSession.unit_number);
-          setActiveUnitShooters(mockShooters);
-          if (mockShooters.length > 0) {
-            setActiveShooterCandidate((prev: any) => prev || mockShooters[0]);
-          }
+        let res = await fetch(`${BACKEND_URL}/api/v1/units/shooters?unit_number=${encodeURIComponent(activeSession.unit_number)}`, { credentials: "include" });
+        if (!res.ok) {
+          res = await fetch(`${BACKEND_URL}/api/v1/units/${encodeURIComponent(activeSession.unit_number)}/shooters`, { credentials: "include" });
         }
+        if (!res.ok) {
+          setActiveUnitShooters([]);
+          setUnitRosterError(true);
+          return;
+        }
+        const list: any[] = await res.json();
+        setActiveUnitShooters(list);
+        setUnitRosterError(false);
+        // Default the monitored shooter to the first real roster entry;
+        // keep an existing selection. Never invent a candidate identity.
+        setActiveShooterCandidate((prev: any) => prev || (list.length > 0 ? list[0] : null));
       } catch (err) {
-        console.error("Failed to fetch unit shooters, using mock:", err);
-        const mockShooters = getUnitCandidates(activeSession.unit_number);
-        setActiveUnitShooters(mockShooters);
-        if (mockShooters.length > 0) {
-          setActiveShooterCandidate((prev: any) => prev || mockShooters[0]);
-        }
+        console.error("Failed to fetch active unit shooters:", err);
+        setActiveUnitShooters([]);
+        setUnitRosterError(true);
       }
     };
     fetchShooters();
-  }, [activeSession?.unit_number]);
+  }, [activeSession?.unit_number, shots.length]);
 
   const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const formData = new FormData();
-    formData.append("file", file);
-
     try {
       addLog(`Uploading shooters CSV "${file.name}"...`);
+      const formData = new FormData();
+      formData.append("file", file);
+
       const res = await fetch(`${BACKEND_URL}/api/v1/units/upload-csv`, {
+        credentials: "include",
         method: "POST",
         body: formData
       });
@@ -132,10 +636,14 @@ export default function DashboardPage() {
       if (res.ok) {
         const data = await res.json();
         addLog(`Import success: ${data.message}`);
-        alert(data.message);
+        void alertDialog({
+          title: "CSV import complete",
+          description: data.message,
+          tone: "success",
+        });
         
-        if (activeSession?.unit_number && data.units.includes(activeSession.unit_number)) {
-          const shooterRes = await fetch(`${BACKEND_URL}/api/v1/units/${activeSession.unit_number}/shooters`);
+        if (activeSession?.unit_number) {
+          const shooterRes = await fetch(`${BACKEND_URL}/api/v1/units/shooters?unit_number=${encodeURIComponent(activeSession.unit_number)}`, { credentials: "include" });
           if (shooterRes.ok) {
             const shooterData = await shooterRes.json();
             setActiveUnitShooters(shooterData);
@@ -144,12 +652,20 @@ export default function DashboardPage() {
       } else {
         const errData = await res.json();
         addLog(`CSV Import failed: ${errData.detail || "Unknown error"}`);
-        alert(`CSV Import failed: ${errData.detail || "Unknown error"}`);
+        void alertDialog({
+          title: "CSV import failed",
+          description: errData.detail || "Unknown error",
+          tone: "danger",
+        });
       }
     } catch (err) {
       console.error("Failed to upload CSV:", err);
       addLog(`CSV Import error: Connection failed`);
-      alert("CSV Import error: Connection failed");
+      void alertDialog({
+        title: "Connection failed",
+        description: "The CSV could not be uploaded because the TARIS workstation was unreachable.",
+        tone: "danger",
+      });
     } finally {
       e.target.value = "";
     }
@@ -164,25 +680,11 @@ export default function DashboardPage() {
     return `${caliber}mm`;
   };
 
-  // Helper for target number extraction
-  const getTargetNumber = (shooter: any | null | undefined): string => {
-    if (!shooter) return "All";
-    const sId = (shooter.shooter_id || shooter.id || "").toString();
-    if (sId.endsWith("-01") || sId.endsWith("-A") || sId.endsWith("01") || sId.endsWith("A")) return "1";
-    if (sId.endsWith("-02") || sId.endsWith("-B") || sId.endsWith("02") || sId.endsWith("B")) return "2";
-    if (sId.endsWith("-03") || sId.endsWith("-C") || sId.endsWith("03") || sId.endsWith("C")) return "3";
-    
-    // Dynamic matching of trailing number/letter
-    const match = sId.match(/(\d+|[A-Z])$/i);
-    if (match) {
-      const val = match[1];
-      if (val === "1" || val.toUpperCase() === "A") return "1";
-      if (val === "2" || val.toUpperCase() === "B") return "2";
-      if (val === "3" || val.toUpperCase() === "C") return "3";
-      return val;
-    }
-    return "All";
-  };
+  // Target-number extraction uses the shared store helper
+  // (`@/store/mockData`): it carries the P001–P010 lane mapping and a
+  // correctly escaped trailing-number/letter regex. The previous local copy
+  // had a double-escaped pattern (`/(\\d+|[A-Z])$/i`) that never matched
+  // digits, silently mapping every P-series shooter to "All".
 
   // Mobile stats configuration loading from localStorage
   const [pointAllocations, setPointAllocations] = useState<{ [key: number]: number }>({
@@ -191,8 +693,8 @@ export default function DashboardPage() {
   const [scoreMultiplier, setScoreMultiplier] = useState<number>(1.0);
 
   useEffect(() => {
-    const savedAllocations = localStorage.getItem("pilss_point_allocations");
-    const savedMultiplier = localStorage.getItem("pilss_score_multiplier");
+    const savedAllocations = localStorage.getItem("taris_point_allocations") ?? localStorage.getItem("pilss_point_allocations");
+    const savedMultiplier = localStorage.getItem("taris_score_multiplier") ?? localStorage.getItem("pilss_score_multiplier");
     if (savedAllocations) {
       try {
         setPointAllocations(JSON.parse(savedAllocations));
@@ -266,99 +768,112 @@ export default function DashboardPage() {
 
 
 
-  const getUnitCandidates = (unitNumber: string | null) => {
-    if (!unitNumber) return [];
-    const normalized = unitNumber.trim().toUpperCase();
-    if (normalized === "1B") {
-      return [
-        { id: "P006", name: "Pvt Patil", status: "Active" },
-        { id: "P007", name: "Pvt Sharma", status: "Ready" },
-        { id: "P008", name: "Pvt Rao", status: "Ready" },
-        { id: "P009", name: "Pvt Nair", status: "Pending" },
-        { id: "P010", name: "Pvt Joshi", status: "Pending" },
-      ];
-    }
-    if (normalized === "1A") {
-      return [
-        { id: "P001", name: "Pvt Kumar", status: "Active" },
-        { id: "P002", name: "Pvt Singh", status: "Ready" },
-        { id: "P003", name: "Pvt Ali", status: "Ready" },
-        { id: "P004", name: "Pvt Khan", status: "Pending" },
-        { id: "P005", name: "Pvt Das", status: "Pending" },
-      ];
-    }
-    return [
-      { id: `${normalized}-01`, name: `Shooter ${normalized}-A`, status: "Active" },
-      { id: `${normalized}-02`, name: `Shooter ${normalized}-B`, status: "Ready" },
-      { id: `${normalized}-03`, name: `Shooter ${normalized}-C`, status: "Ready" },
-      { id: `${normalized}-04`, name: `Shooter ${normalized}-D`, status: "Pending" },
-      { id: `${normalized}-05`, name: `Shooter ${normalized}-E`, status: "Pending" },
-    ];
-  };
-
   const fetchReviewShots = async () => {
-    try {
-      const res = await fetch(`${BACKEND_URL}/api/v1/shots/review`);
-      if (res.ok) {
-        const data = await res.json();
-        setReviewShots(data);
-      }
-    } catch (err) {
-      console.error("Failed to fetch review shots:", err);
+    // Stage 4-A: the queue failure is a visible state, not a silent
+    // console line — the review tab shows the error and a retry control.
+    const result = await fetchReviewQueue();
+    if (result.ok) {
+      setReviewShots(result.shots);
+      setReviewQueueError(null);
+    } else {
+      setReviewQueueError(
+        result.status === null
+          ? "The review queue could not be reached (network error)."
+          : `The review queue request failed (server returned ${result.status}).`
+      );
     }
   };
 
   const handleApproveReviewShot = async (shot: Shot) => {
-    try {
-      const res = await fetch(`${BACKEND_URL}/api/v1/shots/${shot.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boundary_status: "certain" })
-      });
-      if (res.ok) {
-        addLog(`Approved shot #${shot.shot_number} from session "${shot.session_id.slice(0, 8)}..."`);
-        fetchReviewShots();
-        if (activeSession && shot.session_id === activeSession.id) {
-          setShots(shots.map(s => s.id === shot.id ? { ...s, boundary_status: "certain" } : s));
-        }
-      }
-    } catch (err) {
-      console.error("Failed to approve shot:", err);
+    // Stage 4-A: approve now sends the only server-verified review
+    // transition — `is_valid: true` (the old `boundary_status` payload was
+    // ignored by the backend, so it always "succeeded" invisibly: D2).
+    // The UI never claims more than the actual request/response establish.
+    const outcome = await submitShotValidity(shot.id, true);
+    if (!outcome.ok) {
+      notify(
+        "error",
+        `Shot #${shot.shot_number} was not approved`,
+        outcome.status === null
+          ? "The workstation could not be reached (network error)."
+          : `The server rejected the request (HTTP ${outcome.status}).`
+      );
+      addLog(
+        `Review approval failed for shot #${shot.shot_number}` +
+          (outcome.status !== null ? ` (HTTP ${outcome.status}).` : " (network error).")
+      );
+      return;
+    }
+
+    addLog(`Approved shot #${shot.shot_number} — reinstated as valid on the server.`);
+    if (activeSession && shot.session_id === activeSession.id) {
+      setShots(
+        useStore.getState().shots.map((s) => (s.id === shot.id ? { ...s, is_valid: true } : s))
+      );
+    }
+
+    // Re-read the queue so the message reflects what the server actually
+    // returns afterwards (it decides whether the shot leaves the queue).
+    const after = await fetchReviewQueue();
+    if (!after.ok) {
+      setReviewQueueError(
+        after.status === null
+          ? "The review queue could not be reached (network error)."
+          : `The review queue request failed (server returned ${after.status}).`
+      );
+      notify(
+        "success",
+        `Shot #${shot.shot_number} approved`,
+        "The queue could not be refreshed to confirm removal."
+      );
+      return;
+    }
+    setReviewQueueError(null);
+    setReviewShots(after.shots);
+    if (after.shots.some((s) => s.id === shot.id)) {
+      notify(
+        "info",
+        `Shot #${shot.shot_number} approved`,
+        "It still appears in the review queue — queue removal is decided by the backend review filter."
+      );
+    } else {
+      notify("success", `Shot #${shot.shot_number} approved`, "Removed from the review queue.");
     }
   };
 
-  const handleExcludeReviewShot = async (shot: Shot) => {
-    try {
-      const res = await fetch(`${BACKEND_URL}/api/v1/shots/${shot.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_valid: false, boundary_status: "certain" })
-      });
-      if (res.ok) {
-        addLog(`Excluded shot #${shot.shot_number} from session "${shot.session_id.slice(0, 8)}..."`);
-        fetchReviewShots();
-        if (activeSession && shot.session_id === activeSession.id) {
-          setShots(shots.map(s => s.id === shot.id ? { ...s, is_valid: false, boundary_status: "certain" } : s));
-        }
-      }
-    } catch (err) {
-      console.error("Failed to exclude shot:", err);
-    }
+  const handleExcludeReviewShot = (shot: Shot) => {
+    // Stage 4-A: deliberately NOT wired to the UI. With today's backend
+    // filter, `is_valid: false` keeps the shot in the queue (D3), so
+    // "Exclude" cannot honestly succeed — the control is rendered
+    // disabled, and this guard keeps that invariant if it is re-enabled
+    // in Stage 4-B.
+    notify(
+      "info",
+      "Exclude is unavailable",
+      `Shot #${shot.shot_number} was not changed — excluding a shot needs backend review-state support (planned).`
+    );
   };
 
-  const handleViewReviewShot = async (shot: Shot) => {
-    try {
-      if (activeSession && shot.session_id === activeSession.id) {
-        const unitCand = getUnitCandidates(activeSession.unit_number);
-        setActiveShooterCandidate(unitCand[0] || { id: "T-01", name: "Shooter Alpha" });
-        setInstructorTab("session");
+  const handleViewReviewShot = (shot: Shot) => {
+    if (activeSession && shot.session_id === activeSession.id) {
+      // Stage 4-A: only a real roster shooter is selected for monitoring;
+      // the previous mock candidate fallback was removed. With no real
+      // roster the live view opens without a monitored shooter.
+      setInstructorTab("session");
+      const firstRealShooter = (activeUnitShooters || [])[0];
+      if (firstRealShooter) {
+        setActiveShooterCandidate(firstRealShooter);
       } else {
-        addLog(`Warning: Shot #${shot.shot_number} belongs to session ${shot.session_id.slice(0, 8)} which is not currently active.`);
-        setActiveShooterCandidate({ id: "T-Review", name: `Shooter Review (${shot.session_id.slice(0, 8)})` });
+        addLog("No shooter roster is available to monitor; showing the live session view.");
       }
-    } catch (err) {
-      console.error("Failed to view review shot:", err);
+      return;
     }
+    addLog(`Warning: Shot #${shot.shot_number} belongs to session ${shot.session_id.slice(0, 8)} which is not currently active; it cannot be shown on the live target.`);
+    notify(
+      "info",
+      `Shot #${shot.shot_number} is from another session`,
+      "Only shots from the active session can be shown on the live target."
+    );
   };
 
   useEffect(() => {
@@ -368,7 +883,7 @@ export default function DashboardPage() {
   }, [userRole, instructorTab, shots.length]);
 
   const [newSessionName, setNewSessionName] = useState("");
-  const [newSessionTargetType, setNewSessionTargetType] = useState("figure_eleven");
+  const [newSessionTargetType, setNewSessionTargetType] = useState("bp_target_lab");
   const [newSessionBulletCaliber, setNewSessionBulletCaliber] = useState(5.56);
   const [newSessionRange, setNewSessionRange] = useState("100m");
   const [newSessionDrillType, setNewSessionDrillType] = useState("stationary");
@@ -378,18 +893,43 @@ export default function DashboardPage() {
   const [targetDefinitions, setTargetDefinitions] = useState<any[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  // New Session Creation Wizard states
-  const [setupStep, setSetupStep] = useState<1 | 2 | 3>(1);
-  const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
-  const [createdUnitNumber, setCreatedUnitNumber] = useState<string | null>(null);
-  const [unitPersonnel, setUnitPersonnel] = useState<{ id: string; name: string }[]>([]);
-  const [laneAssignments, setLaneAssignments] = useState<{ [lane: number]: { id: string; name: string } }>({});
-  const [availableShootersSearch, setAvailableShootersSearch] = useState("");
-  const [assigningLane, setAssigningLane] = useState<number | null>(null);
-  const [isSavingAssignments, setIsSavingAssignments] = useState(false);
+  // Shell state that used to be interleaved with the New Session wizard
+  // states; still page-owned. The wizard draft fields above remain here:
+  // handleCreateSession (kept, currently unreferenced) and the mount-time
+  // date default still read/write them, and NewSessionWizard receives them
+  // as controlled props.
+  const [dashboardRefreshing, setDashboardRefreshing] = useState(false);
+  const dashboardRefreshingRef = useRef(false);
   const [aiVerifierEnabled, setAiVerifierEnabled] = useState(false);
   const [sessionDetailsTab, setSessionDetailsTab] = useState<"shots" | "candidates" | "stats">("stats");
   const [showCameraControls, setShowCameraControls] = useState(false);
+  const [registrationMode, setRegistrationMode] = useState<"apriltag" | "tagless_sift">(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("taris_registration_mode");
+      if (saved === "tagless_sift" || saved === "apriltag") return saved;
+    }
+    return "tagless_sift";
+  });
+
+  const handleSetRegistrationMode = async (mode: "apriltag" | "tagless_sift") => {
+    setRegistrationMode(mode);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("taris_registration_mode", mode);
+    }
+    try {
+      await fetch(`${BACKEND_URL}/api/v1/pipeline/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ registration_mode: mode })
+      });
+      addLog(`Registration mode updated to: ${mode === "apriltag" ? "Tag Homography (AprilTag)" : "Force SIFT Homography (Tagless)"}`);
+      notify("info", "Registration Mode Updated", mode === "apriltag" ? "Switched to AprilTag Fiducials" : "Switched to Forced Tagless SIFT");
+    } catch (e) {
+      console.warn("Could not sync registration mode to backend config:", e);
+    }
+  };
+
   
   // Custom Target creation states
   const [showCreateTargetModal, setShowCreateTargetModal] = useState(false);
@@ -442,9 +982,130 @@ export default function DashboardPage() {
   const [cameraOnline, setCameraOnline] = useState(false);
   const [pingCooldown, setPingCooldown] = useState(0);
 
+  // Persistent Lane -> Camera source mapping states
+  const [cameraMappings, setCameraMappings] = useState<{ [lane: number]: string }>({});
+  const [cameraMappingsError, setCameraMappingsError] = useState(false);
+  const [selectedLane, setSelectedLane] = useState<number>(1);
+  const [isTestingConnection, setIsTestingConnection] = useState(false);
+  const [isSavingMapping, setIsSavingMapping] = useState(false);
+
+  const fetchCameraMappings = async () => {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/v1/camera/mappings`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        const mappingObj: { [lane: number]: string } = {};
+        data.forEach((m: any) => {
+          mappingObj[m.lane_id] = m.camera_source;
+        });
+        setCameraMappings(mappingObj);
+        setCameraMappingsError(false);
+      } else {
+        // Stage 4-A: an unavailable mappings list reads as unavailable —
+        // it is never shown as "nothing configured".
+        setCameraMappingsError(true);
+      }
+    } catch (e) {
+      console.error("Failed to fetch camera mappings:", e);
+      setCameraMappingsError(true);
+    }
+  };
+
+  useEffect(() => {
+    fetchCameraMappings();
+  }, []);
+
+  useEffect(() => {
+    const mapped = cameraMappings[selectedLane];
+    if (mapped !== undefined) {
+      setCameraSource(mapped);
+    } else {
+      setCameraSource("0");
+    }
+  }, [selectedLane, cameraMappings]);
+
+  const handleSelectLane = (laneNum: number) => {
+    setSelectedLane(laneNum);
+    const mappedSource = cameraMappings[laneNum] || "0";
+    setCameraSource(mappedSource);
+    addLog(`Selected Lane ${laneNum}. Loaded camera source: "${mappedSource}"`);
+  };
+
+  const handleTestConnection = async (source: string) => {
+    setIsTestingConnection(true);
+    addLog(`Testing connection to camera source: "${source}"...`);
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/v1/camera/test-connection?source=${encodeURIComponent(source)}`, { credentials: "include", method: "POST" });
+      const data = await res.json();
+      if (data.success) {
+        addLog(`✅ Connection test successful: ${data.message}`);
+        void alertDialog({
+          title: "Camera connection OK",
+          description: data.message,
+          tone: "success",
+        });
+      } else {
+        addLog(`❌ Connection test failed: ${data.message}`);
+        void alertDialog({
+          title: "Camera connection failed",
+          description: data.message,
+          tone: "danger",
+        });
+      }
+    } catch (err) {
+      addLog(`❌ Error testing camera connection.`);
+      void alertDialog({
+        title: "Camera connection failed",
+        description: "The connection test could not reach the camera service.",
+        tone: "danger",
+      });
+    } finally {
+      setIsTestingConnection(false);
+    }
+  };
+
+  const handleSaveCameraMapping = async (laneId: number, source: string) => {
+    setIsSavingMapping(true);
+    addLog(`Verifying and saving camera mapping for Lane ${laneId} -> "${source}"...`);
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/v1/camera/mappings`, {
+        credentials: "include",
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lane_id: laneId, camera_source: source })
+      });
+      if (res.ok) {
+        addLog(`✅ Camera mapping saved successfully for Lane ${laneId}.`);
+        void alertDialog({
+          title: "Camera mapping saved",
+          description: `Lane ${laneId} now uses "${source}".`,
+          tone: "success",
+        });
+        fetchCameraMappings(); // Refresh mappings list
+      } else {
+        const errData = await res.json();
+        addLog(`❌ Failed to save camera mapping: ${errData.detail || "Server validation error"}`);
+        void alertDialog({
+          title: "Camera mapping not saved",
+          description: errData.detail || "The server rejected the camera verification.",
+          tone: "danger",
+        });
+      }
+    } catch (err) {
+      addLog("❌ Error saving camera mapping.");
+      void alertDialog({
+        title: "Camera mapping not saved",
+        description: "The TARIS workstation could not be reached while saving the camera mapping.",
+        tone: "danger",
+      });
+    } finally {
+      setIsSavingMapping(false);
+    }
+  };
+
   const checkCameraStatus = async () => {
     try {
-      const res = await fetch(`${BACKEND_URL}/api/v1/camera/ping`);
+      const res = await fetch(`${BACKEND_URL}/api/v1/camera/ping`, { credentials: "include" });
       if (res.ok) {
         const data = await res.json();
         setCameraOnline(data.online);
@@ -461,6 +1122,74 @@ export default function DashboardPage() {
     if (pingCooldown > 0) return;
     await checkCameraStatus();
     setPingCooldown(15);
+  };
+
+  // Drops the displayed session and every session-scoped view resource after
+  // a confirmed close — locally through the close request, or remotely
+  // through a SESSION_CLOSED event from another workstation. In-flight
+  // detail loads are invalidated first so a late response can never
+  // resurrect the closed session's shots/statistics (Stage 4-N).
+  const applyConfirmedSessionClose = () => {
+    sessionDetailsGuard().begin();
+    setActiveSession(null);
+    setBaselineUrl(null);
+    setCurrentFrameUrl(null);
+    setShots([]);
+    setCandidates([]);
+    setStatistics({
+      total_shots: 0,
+      average_diameter_px: 0.0,
+      largest_diameter_px: 0.0,
+      smallest_diameter_px: 0.0,
+      last_shot_time: null,
+      session_status: "inactive",
+      camera_status: isCameraActive ? "online" : "offline"
+    });
+  };
+
+  // Session switch / "no active session" reset (Stage 4-N): the displayed
+  // session's shots, statistics, baseline and frame are dropped before a
+  // different session's guarded details load, so the previous session's
+  // data can never render as belonging to the new one. If that detail load
+  // then fails, this cleared state stays with an honest log — never the
+  // previous session's data. The camera status is workstation state, not
+  // session data, so its current value is kept.
+  const resetSessionScopedViewState = (sessionStatus: string) => {
+    setBaselineUrl(null);
+    setCurrentFrameUrl(null);
+    setShots([]);
+    setCandidates([]);
+    setStatistics({
+      total_shots: 0,
+      average_diameter_px: 0.0,
+      largest_diameter_px: 0.0,
+      smallest_diameter_px: 0.0,
+      last_shot_time: null,
+      session_status: sessionStatus,
+      camera_status: useStore.getState().statistics.camera_status
+    });
+  };
+
+  const handleCloseSession = async () => {
+    if (!activeSession) return;
+    const sessionIdToClose = activeSession.id;
+    addLog(`Closing session ${sessionIdToClose.slice(0, 8)}...`);
+    // The close request outcome decides whether the workspace may clear:
+    // clearing on an unconfirmed close silently discarded a live session's
+    // shots/statistics. A failure keeps the session state and surfaces the
+    // reason (Stage 4-M).
+    const outcome = await closeSessionRequest(sessionIdToClose);
+    if (!outcome.ok) {
+      const reason =
+        outcome.status === null
+          ? "The workstation could not be reached."
+          : `The server rejected the request (HTTP ${outcome.status}).`;
+      addLog(`Failed to close session. ${reason}`);
+      notify("error", "Session was not closed", reason);
+      return;
+    }
+    addLog("Session closed successfully.");
+    applyConfirmedSessionClose();
   };
 
   // Cooldown timer effect
@@ -492,16 +1221,111 @@ export default function DashboardPage() {
     return `${filePath}${separator}v=${Date.now()}`;
   };
 
+  const syncTargetsFromServer = async () => {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/v1/targets`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        setTargetDefinitions(data);
+      }
+    } catch (err) {
+      console.error("Failed to load target definitions:", err);
+    }
+  };
+
   // Fetch target config details
   const fetchTargetDefinition = async (targetType: string) => {
     try {
-      const res = await fetch(`${BACKEND_URL}/api/v1/targets/${targetType}`);
+      const res = await fetch(`${BACKEND_URL}/api/v1/targets/${targetType}`, { credentials: "include" });
       if (res.ok) {
         const data = await res.json();
         setTargetDefinition(data);
       }
     } catch (e) {
       console.error("Failed to load target definition", e);
+    }
+  };
+
+  // Stage 4-K: single active-session discovery path shared by the mount
+  // bootstrap and the header refresh, so endpoint use, parsing, failure/empty
+  // logging and session-detail loading stay identical (see
+  // src/lib/activeSession.ts for the /sessions/active/all workaround). The
+  // latest-only guard guarantees an older overlapping response can never
+  // overwrite a newer result; a failed request never clears or invents a
+  // session.
+  const sessionDiscoveryGuardRef = useRef<LatestOnlyGuard | null>(null);
+  const sessionDiscoveryGuard = (): LatestOnlyGuard => {
+    if (sessionDiscoveryGuardRef.current === null) {
+      sessionDiscoveryGuardRef.current = createLatestOnlyGuard();
+    }
+    return sessionDiscoveryGuardRef.current;
+  };
+
+  // Latest-only gate for session-detail loads (shots/statistics/baseline):
+  // a newer load, a close, a newly created/activated session or a cleared
+  // workspace invalidates every earlier load, so a late response can never
+  // overwrite newer session state (Stage 4-N).
+  const sessionDetailsGuardRef = useRef<LatestOnlyGuard | null>(null);
+  const sessionDetailsGuard = (): LatestOnlyGuard => {
+    if (sessionDetailsGuardRef.current === null) {
+      sessionDetailsGuardRef.current = createLatestOnlyGuard();
+    }
+    return sessionDetailsGuardRef.current;
+  };
+
+  const applyActiveSessionDiscovery = async (source: "startup" | "refresh") => {
+    const guard = sessionDiscoveryGuard();
+    const token = guard.begin();
+    const { ok, sessions, error } = await fetchActiveSessions();
+    if (!guard.isCurrent(token)) {
+      // A newer discovery started after this one; applying now would
+      // overwrite its newer result with older data.
+      addLog("Ignoring an outdated active-session response from an earlier request.");
+      return;
+    }
+    if (!ok) {
+      addLog(
+        source === "startup"
+          ? `Could not check for an active session: ${error}`
+          : `Dashboard refresh failed: ${error}`
+      );
+      return;
+    }
+    const session: Session | null = sessions[0] ?? null;
+    const displayedSessionId = useStore.getState().activeSession?.id ?? null;
+    if (session) {
+      if (displayedSessionId !== session.id) {
+        // A different session is now displayed (or none was): drop the
+        // previous session's view resources before the guarded detail load
+        // so they can never render as the new session's data (Stage 4-N).
+        resetSessionScopedViewState(session.status);
+        if (displayedSessionId !== null) {
+          addLog("Session changed; the previous session's shots, statistics and baseline were cleared.");
+        }
+      }
+      setActiveSession(session);
+      await fetchSessionDetails(session.id);
+      await fetchTargetDefinition(session.target_type);
+      addLog(
+        source === "startup"
+          ? `Found active session: "${session.name}"`
+          : `Dashboard refreshed: "${session.name}"`
+      );
+    } else {
+      // Authoritative "no active session": invalidate any in-flight detail
+      // load and, when a session was on screen, drop its resources exactly
+      // like a confirmed close (Stage 4-N).
+      sessionDetailsGuard().begin();
+      if (displayedSessionId !== null) {
+        resetSessionScopedViewState("inactive");
+        addLog("The displayed session is no longer active; its shots, statistics and baseline were cleared.");
+      }
+      setActiveSession(null);
+      addLog(
+        source === "startup"
+          ? "No active session detected. Awaiting configuration..."
+          : "Dashboard refreshed: no active session."
+      );
     }
   };
 
@@ -526,21 +1350,11 @@ export default function DashboardPage() {
     const tzOffset = now.getTimezoneOffset() * 60000;
     setNewSessionDate(new Date(now.getTime() - tzOffset).toISOString().slice(0, 16));
 
-    async function loadTargets() {
-      try {
-        const res = await fetch(`${BACKEND_URL}/api/v1/targets`);
-        if (res.ok) {
-          const data = await res.json();
-          setTargetDefinitions(data);
-        }
-      } catch (err) {
-        console.error("Failed to load target definitions:", err);
-      }
-    }
+    syncTargetsFromServer();
 
     async function loadAiVerifierStatus() {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/v1/config/ai-verifier`);
+        const res = await fetch(`${BACKEND_URL}/api/v1/config/ai-verifier`, { credentials: "include" });
         if (res.ok) {
           const data = await res.json();
           setAiVerifierEnabled(data.enabled);
@@ -549,104 +1363,89 @@ export default function DashboardPage() {
         console.error("Failed to load AI verifier status:", err);
       }
     }
+    loadAiVerifierStatus();
 
     async function initSession() {
-      addLog("Initializing Shooting Target Analysis Platform...");
+      addLog("Initializing TARIS...");
       try {
-        const res = await fetch(`${BACKEND_URL}/api/v1/sessions/active`);
-        if (res.ok) {
-          const session: Session = await res.json();
-          if (session) {
-            addLog(`Found active session: "${session.name}"`);
-            setActiveSession(session);
-            await fetchSessionDetails(session.id);
-            await fetchTargetDefinition(session.target_type);
-          } else {
-            addLog("No active session detected. Awaiting configuration...");
-          }
-        }
+        // Startup bootstrap through the shared discovery routine above
+        // (Stage 4-K): a failed or malformed check is logged with its reason
+        // and is never presented as "no active session".
+        await applyActiveSessionDiscovery("startup");
       } catch (error) {
         addLog("Error connecting to backend API. Ensure Uvicorn server is running on port 8000.");
         console.error("Session init failed:", error);
       }
     }
-    // The backend can take 30-60s on a cold start (torch + YOLO model load). Poll its
-    // health endpoint until it responds instead of firing every initial fetch once into
-    // a dead server and leaving the dashboard empty until a manual refresh.
-    let cancelled = false;
-    async function bootstrap() {
-      for (let attempt = 0; attempt < 60 && !cancelled; attempt++) {
-        try {
-          const res = await fetch(`${BACKEND_URL}/api/v1/health`);
-          if (res.ok) break;
-        } catch {
-          if (attempt === 0) addLog("Backend not reachable yet — waiting for it to come online...");
-        }
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-      if (cancelled) return;
-      loadTargets();
-      loadAiVerifierStatus();
-      checkCameraStatus();
-      initSession();
-    }
-    bootstrap();
-
+    initSession();
+    
     return () => {
-      cancelled = true;
       if (wsRef.current) wsRef.current.close();
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
     };
   }, []);
 
   // 2. Fetch shots and image baseline info
-  const fetchSessionDetails = async (sessionId: string) => {
+  // Header refresh action: re-fetches the authoritative dashboard state
+  // (active session + details + target) through the shared discovery routine
+  // above (Stage 4-K). Guarded by ref so rapid clicks cannot pile up
+  // requests; unrelated UI state is untouched.
+  const refreshDashboard = async () => {
+    if (dashboardRefreshingRef.current) return;
+    dashboardRefreshingRef.current = true;
+    setDashboardRefreshing(true);
     try {
-      // Fetch shots
-      const shotsRes = await fetch(`${BACKEND_URL}/api/v1/sessions/${sessionId}/shots`);
-      if (shotsRes.ok) {
-        const shotsData: Shot[] = await shotsRes.json();
+      addLog("Refreshing dashboard…");
+      await applyActiveSessionDiscovery("refresh");
+    } catch {
+      addLog("Dashboard refresh failed: unexpected client error.");
+    } finally {
+      dashboardRefreshingRef.current = false;
+      setDashboardRefreshing(false);
+    }
+  };
+  // Guarded detail load (Stage 4-N): the shared loader invalidates any
+  // previous in-flight load and applies each resource only while it is
+  // still the newest, so an older response can never overwrite a newer
+  // session's shots/statistics/baseline. Failures are reported per
+  // resource and leave existing data untouched (a failed baseline request
+  // is no longer presented as "no baseline").
+  const fetchSessionDetails = async (sessionId: string) => {
+    await loadSessionDetails(sessionId, sessionDetailsGuard(), {
+      onShots: (shotsData) => {
         setShots(shotsData);
         addLog(`Loaded ${shotsData.length} existing shots for this session.`);
-      }
-
-      // Fetch statistics
-      const statsRes = await fetch(`${BACKEND_URL}/api/v1/sessions/${sessionId}/statistics`);
-      if (statsRes.ok) {
-        const statsData = await statsRes.json();
+      },
+      onStatistics: (statsData) => {
         setStatistics(statsData);
-      }
-
-      // Check if baseline exists on backend
-      const baselineRes = await fetch(`${BACKEND_URL}/api/v1/sessions/${sessionId}/baseline`);
-      if (baselineRes.ok) {
-        const baselineData = await baselineRes.json();
-        if (baselineData && baselineData.file_path) {
-          setBaselineUrl(withCacheBuster(baselineData.file_path));
+      },
+      onBaseline: (filePath) => {
+        if (filePath) {
+          setBaselineUrl(withCacheBuster(filePath));
           addLog("Loaded existing target baseline calibration.");
         } else {
           setBaselineUrl(null);
           addLog("No baseline calibration found. Connect camera and calibrate target.");
         }
-      } else {
-        setBaselineUrl(null);
-      }
-    } catch (e) {
-      console.error("Failed to load session details", e);
-    }
+      },
+      onFailure: (resource, status) => {
+        addLog(
+          status === null
+            ? `Could not read the session ${resource} response; nothing was changed.`
+            : `Could not load session ${resource} (HTTP ${status}); nothing was changed.`
+        );
+      },
+    });
   };
 
-  useEffect(() => {
-    if (userRole === "shooter" || activeShooterCandidate !== null) {
-      if (sessionDetailsTab === "candidates") {
-        setSessionDetailsTab("stats");
-      }
-    }
-  }, [userRole, activeShooterCandidate, sessionDetailsTab]);
-
   // 3. Connect to WebSockets
+  // Keyed on the session ID (not the session object): dashboard refreshes
+  // replace the session object with an identical copy, and reconnecting
+  // the live socket on every refresh would churn connections and spam
+  // reconnect/error logs. A genuinely different session still reconnects.
+  const activeSessionId = activeSession?.id ?? null;
   useEffect(() => {
-    if (!activeSession) {
+    if (!activeSessionId) {
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -656,9 +1455,9 @@ export default function DashboardPage() {
 
     const connectWebSocket = () => {
       setWsStatus("connecting");
-      addLog(`Connecting WebSocket subscription for session ${activeSession.id.slice(0, 8)}...`);
+      addLog(`Connecting WebSocket subscription for session ${activeSessionId.slice(0, 8)}...`);
 
-      const ws = new WebSocket(`${WS_URL}/ws/session/${activeSession.id}`);
+      const ws = new WebSocket(`${WS_URL}/ws/session/${activeSessionId}`);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -685,7 +1484,7 @@ export default function DashboardPage() {
           } else if (payload.event === "BASELINE_UPLOADED") {
             setBaselineUrl(withCacheBuster(payload.data.file_path));
             setCurrentFrameUrl(null);
-            if (typeof payload.data.method === "string" && payload.data.method.startsWith("fallback")) {
+            if (payload.data.method === "fallback") {
               addLog("⚠️ LIVE TELEMETRY: Baseline updated via fallback center-crop (corners not detected).");
               notify("info", "Baseline Captured", "Center-crop fallback — add AprilTags for accurate zones.");
             } else {
@@ -711,6 +1510,22 @@ export default function DashboardPage() {
             addLog(`LIVE TELEMETRY: Shot #${updatedShot.shot_number} updated status.`);
           } else if (payload.event === "FRAME_UPDATED") {
             setCurrentFrameUrl(withCacheBuster(payload.data.current_frame_url));
+          } else if (payload.event === "SESSION_CLOSED") {
+            // Documented contract: the close endpoint broadcasts
+            // {"event":"SESSION_CLOSED","data":{"session_id": …}} to the
+            // closed session's subscribers. Only the session currently
+            // displayed may clear the workspace; a malformed or foreign
+            // event is logged and ignored (Stage 4-N).
+            const closed = parseSessionClosedEvent(payload);
+            if (closed === null) {
+              addLog("Ignoring a SESSION_CLOSED event with an unrecognized payload.");
+            } else if (sessionClosedAppliesTo(closed, activeSessionId)) {
+              addLog(`LIVE TELEMETRY: Session ${closed.sessionId.slice(0, 8)} was closed. Workspace cleared.`);
+              notify("info", "Session closed", "This session was closed. Its live workspace has been cleared.");
+              applyConfirmedSessionClose();
+            } else {
+              addLog("Ignoring a SESSION_CLOSED event for a session that is not displayed.");
+            }
           }
         } catch (e) {
           console.error("Failed to parse websocket message", e);
@@ -725,8 +1540,13 @@ export default function DashboardPage() {
         }, 5000);
       };
 
-      ws.onerror = (error) => {
-        console.error("WebSocket error:", error);
+      ws.onerror = () => {
+        // Browser Error events carry no detail (they stringify as
+        // "[object Event]") — log the actionable context instead: which
+        // session socket failed and in what state. The close handler
+        // below owns the 5s reconnect; this just closes to trigger it.
+        addLog(`WebSocket error on session ${activeSessionId.slice(0, 8)} (readyState ${ws.readyState}). Retrying…`);
+        setWsStatus("disconnected");
         ws.close();
       };
     };
@@ -742,7 +1562,7 @@ export default function DashboardPage() {
         clearTimeout(reconnectTimeoutRef.current);
       }
     };
-  }, [activeSession]);
+  }, [activeSessionId]);
 
   // 4. API Event: Create Session
   const handleCreateSession = async (e: React.FormEvent) => {
@@ -752,6 +1572,7 @@ export default function DashboardPage() {
     try {
       addLog(`Creating session "${newSessionName}"...`);
       const res = await fetch(`${BACKEND_URL}/api/v1/sessions`, {
+        credentials: "include",
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
@@ -768,6 +1589,9 @@ export default function DashboardPage() {
 
       if (res.ok) {
         const session: Session = await res.json();
+        // A newer session exists now; a detail load still in flight for the
+        // previous session must not apply its late responses (Stage 4-N).
+        sessionDetailsGuard().begin();
         setActiveSession(session);
         setShots([]);
         setCandidates([]);
@@ -802,151 +1626,58 @@ export default function DashboardPage() {
     }
   };
 
-  const handleCreateSessionWizardStep1 = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSessionUnitNumber.trim()) return;
-
-    try {
-      addLog(`Creating draft session for Unit "${newSessionUnitNumber}"...`);
-      
-      const targetNameMap: { [key: string]: string } = {
-        "figure_eleven": "Figure Eleven",
-        "issf_10m_air_rifle": "ISSF 10m Air Rifle",
-        "real_figure_11": "Real Figure 11"
-      };
-      const displayTargetName = targetNameMap[newSessionTargetType] || newSessionTargetType;
-
-      const res = await fetch(`${BACKEND_URL}/api/sessions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          unitNumber: newSessionUnitNumber,
-          targetType: displayTargetName,
-          range: newSessionRange,
-          drillType: newSessionDrillType,
-          roundsPerShooter: newSessionBulletsPerDrill,
-          caliber: newSessionBulletCaliber.toString(),
-          sessionDate: newSessionDate ? newSessionDate.replace("T", " ") : undefined
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setCreatedSessionId(data.sessionId);
-        setCreatedUnitNumber(data.unitNumber);
-        addLog(`Session created: ${data.sessionId} for Unit ${data.unitNumber}.`);
-        
-        // Fetch unit personnel
-        addLog(`Loading personnel for Unit ${data.unitNumber}...`);
-        const personnelRes = await fetch(`${BACKEND_URL}/api/units/${data.unitNumber}/personnel`);
-        if (personnelRes.ok) {
-          const personnelData = await personnelRes.json();
-          setUnitPersonnel(personnelData);
-          addLog(`Loaded ${personnelData.length} personnel.`);
-        } else {
-          setUnitPersonnel([]);
-        }
-        
-        // Clear old lane assignments
-        setLaneAssignments({});
-        setAvailableShootersSearch("");
-        
-        // Go to page 2
-        setSetupStep(2);
-      } else {
-        const err = await res.json();
-        alert(`Failed to create session: ${err.detail || "Unknown error"}`);
-      }
-    } catch (error) {
-      addLog("Failed to connect to backend for session creation.");
-      console.error(error);
-      alert("Failed to connect to backend for session creation.");
+  // Page-side effects of starting a session from the New Session wizard.
+  // The body below is the block that previously ran inline inside the
+  // wizard's start handler (moved verbatim, same order): activate the
+  // session, load its target definition and shooters, then reset statistics.
+  const activateSessionFromWizard = async (session: Session) => {
+    // Stage 4-K: this activation is newer than any discovery still in
+    // flight; invalidate older attempts so their late responses cannot
+    // overwrite the just-started session.
+    sessionDiscoveryGuard().begin();
+    // Stage 4-N: same for an in-flight detail load of the previous session.
+    sessionDetailsGuard().begin();
+    setActiveSession(session);
+    setShots([]);
+    setCandidates([]);
+    setBaselineUrl(null);
+    setCurrentFrameUrl(null);
+    await fetchTargetDefinition(session.target_type);
+    
+    // NOTE: String(...) keeps the previous runtime behaviour for a
+    // null unit_number (encodeURIComponent(null) === "null").
+    let shooterRes = await fetch(`${BACKEND_URL}/api/v1/units/shooters?unit_number=${encodeURIComponent(String(session.unit_number))}`, { credentials: "include" });
+    if (!shooterRes.ok) {
+      shooterRes = await fetch(`${BACKEND_URL}/api/v1/units/${encodeURIComponent(String(session.unit_number))}/shooters`, { credentials: "include" });
     }
+    if (shooterRes.ok) {
+      const shooterData = await shooterRes.json();
+      setActiveUnitShooters(shooterData);
+    }
+    
+    setStatistics({
+      total_shots: 0,
+      average_diameter_px: 0.0,
+      largest_diameter_px: 0.0,
+      smallest_diameter_px: 0.0,
+      last_shot_time: null,
+      session_status: "active",
+      camera_status: "online"
+    });
   };
 
-  const handleStartSessionWizard = async () => {
-    if (!createdSessionId) return;
-    
-    const assignedShooters = Object.entries(laneAssignments);
-    if (assignedShooters.length < 1) {
-      alert("Cannot start session. Minimum 1 assigned shooter is required.");
-      return;
-    }
-    
-    setIsSavingAssignments(true);
-    try {
-      addLog(`Saving lane assignments for session ${createdSessionId}...`);
-      
-      const payload = assignedShooters.map(([lane, shooter]) => ({
-        lane: parseInt(lane),
-        targetId: `T${parseInt(lane).toString().padStart(2, '0')}`,
-        shooterId: shooter.id
-      }));
-      
-      const saveRes = await fetch(`${BACKEND_URL}/api/sessions/${createdSessionId}/lane-assignments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      
-      if (!saveRes.ok) {
-        const err = await saveRes.json();
-        alert(`Failed to save lane assignments: ${err.detail || "Unknown error"}`);
-        setIsSavingAssignments(false);
-        return;
-      }
-      
-      addLog("Lane assignments saved successfully. Starting session...");
-      
-      const startRes = await fetch(`${BACKEND_URL}/api/sessions/${createdSessionId}/start`, {
-        method: "POST"
-      });
-      
-      if (startRes.ok) {
-        addLog("Session started successfully!");
-        
-        const sessRes = await fetch(`${BACKEND_URL}/api/v1/sessions/active`);
-        if (sessRes.ok) {
-          const session = await sessRes.json();
-          setActiveSession(session);
-          setShots([]);
-          setCandidates([]);
-          setBaselineUrl(null);
-          setCurrentFrameUrl(null);
-          await fetchTargetDefinition(session.target_type);
-          
-          const shooterRes = await fetch(`${BACKEND_URL}/api/v1/units/${session.unit_number}/shooters`);
-          if (shooterRes.ok) {
-            const shooterData = await shooterRes.json();
-            setActiveUnitShooters(shooterData);
-          }
-          
-          setShowCreateModal(false);
-          setSetupStep(1);
-          setCreatedSessionId(null);
-          setCreatedUnitNumber(null);
-          setLaneAssignments({});
-          
-          setStatistics({
-            total_shots: 0,
-            average_diameter_px: 0.0,
-            largest_diameter_px: 0.0,
-            smallest_diameter_px: 0.0,
-            last_shot_time: null,
-            session_status: "active",
-            camera_status: "online"
-          });
-        }
-      } else {
-        const err = await startRes.json();
-        alert(`Failed to start session: ${err.detail || "Unknown error"}`);
-      }
-    } catch (err) {
-      console.error("Error starting session:", err);
-      alert("Connection error occurred while starting the session.");
-    } finally {
-      setIsSavingAssignments(false);
-    }
+  const handleEndSession = async () => {
+    if (!activeSession) return;
+    const confirmed = await confirmDialog({
+      title: "End shooting session?",
+      description: "The current shooting session will be closed for every lane. This cannot be undone.",
+      confirmLabel: "End session",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    await handleCloseSession();
+    setActiveShooterCandidate(null);
+    setActiveUnitShooters([]);
   };
 
   // API Event: Create Target
@@ -1045,6 +1776,7 @@ export default function DashboardPage() {
     try {
       addLog(`Creating custom target "${customTargetName}"...`);
       const res = await fetch(`${BACKEND_URL}/api/v1/targets`, {
+        credentials: "include",
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(targetPayload)
@@ -1052,7 +1784,7 @@ export default function DashboardPage() {
 
       if (res.ok) {
         addLog(`Custom target "${customTargetName}" successfully added.`);
-        const targetsRes = await fetch(`${BACKEND_URL}/api/v1/targets`);
+        const targetsRes = await fetch(`${BACKEND_URL}/api/v1/targets`, { credentials: "include" });
         if (targetsRes.ok) {
           const data = await targetsRes.json();
           setTargetDefinitions(data);
@@ -1078,31 +1810,46 @@ export default function DashboardPage() {
   };
 
   const handleDeleteTarget = async (targetId: string) => {
-    if (!window.confirm(`Are you sure you want to delete target definition '${targetId}'?`)) {
+    const confirmed = await confirmDialog({
+      title: "Delete target definition?",
+      description: `“${targetId}” will be removed from the target library. Sessions that already reference it keep their captured data.`,
+      confirmLabel: "Delete target",
+      tone: "danger",
+    });
+    if (!confirmed) {
       return;
     }
     try {
       addLog(`Deleting custom target "${targetId}"...`);
       const res = await fetch(`${BACKEND_URL}/api/v1/targets/${targetId}`, {
+        credentials: "include",
         method: "DELETE"
       });
       if (res.ok) {
         addLog(`Custom target "${targetId}" successfully deleted.`);
-        const targetsRes = await fetch(`${BACKEND_URL}/api/v1/targets`);
+        const targetsRes = await fetch(`${BACKEND_URL}/api/v1/targets`, { credentials: "include" });
         if (targetsRes.ok) {
           const data = await targetsRes.json();
           setTargetDefinitions(data);
           if (newSessionTargetType === targetId) {
-            setNewSessionTargetType("figure_eleven");
+            setNewSessionTargetType("bp_target_lab");
           }
         }
       } else {
         const errData = await res.json();
-        alert(`Failed to delete target: ${errData.detail || 'Unknown error'}`);
+        void alertDialog({
+          title: "Target not deleted",
+          description: errData.detail || "The server rejected the delete request.",
+          tone: "danger",
+        });
       }
     } catch (err) {
       console.error("Error deleting target:", err);
-      alert("Error connecting to server to delete target");
+      void alertDialog({
+        title: "Target not deleted",
+        description: "The TARIS workstation could not be reached.",
+        tone: "danger",
+      });
     }
   };
 
@@ -1113,14 +1860,17 @@ export default function DashboardPage() {
     if (!files || files.length === 0 || !activeSession) return;
 
     const file = files[0];
+    e.target.value = "";
     const formData = new FormData();
     formData.append("file", file);
+    formData.append("registration_mode", registrationMode);
 
     setIsUploadingBaseline(true);
     addLog(`Uploading baseline target frame: "${file.name}"...`);
 
     try {
       const res = await fetch(`${BACKEND_URL}/api/v1/sessions/${activeSession.id}/baseline`, {
+        credentials: "include",
         method: "POST",
         body: formData
       });
@@ -1129,6 +1879,7 @@ export default function DashboardPage() {
         const data = await res.json();
         // Extract static path
         setBaselineUrl(withCacheBuster(data.file_path));
+        setCurrentFrameUrl(withCacheBuster(data.file_path));
         addLog("Baseline target registered successfully.");
       } else {
         addLog("Failed to register baseline target image.");
@@ -1146,19 +1897,26 @@ export default function DashboardPage() {
     const files = e.target.files;
     if (!files || files.length === 0 || !activeSession) return;
     if (!baselineUrl) {
-      alert("Please upload a baseline target image before analyzing shooting frames.");
+      void alertDialog({
+        title: "Baseline required",
+        description: "Please upload a baseline target image before analyzing shooting frames.",
+        tone: "warning",
+      });
       return;
     }
 
     const file = files[0];
+    e.target.value = "";
     const formData = new FormData();
     formData.append("file", file);
+    formData.append("registration_mode", registrationMode);
 
     setIsDetecting(true);
-    addLog(`Ingesting capture frame: "${file.name}"...`);
+    addLog(`Ingesting capture frame: "${file.name}" (${registrationMode === "apriltag" ? "AprilTag" : "Force SIFT"})...`);
 
     try {
       const res = await fetch(`${BACKEND_URL}/api/v1/sessions/${activeSession.id}/detect`, {
+        credentials: "include",
         method: "POST",
         body: formData
       });
@@ -1175,14 +1933,23 @@ export default function DashboardPage() {
           setCandidates(data.candidates_detected);
         }
         if (data.current_frame_url) {
-          setCurrentFrameUrl(data.current_frame_url);
+          setCurrentFrameUrl(withCacheBuster(data.current_frame_url));
         }
       } else {
-        const errorData = await res.json();
-        addLog(`Error during CV detection: ${errorData.detail || "Server error"}`);
+        let errorDetail = "Server error";
+        try {
+          const errorData = await res.json();
+          errorDetail = errorData.detail || errorDetail;
+        } catch {
+          errorDetail = `HTTP ${res.status}: ${res.statusText}`;
+        }
+        addLog(`Error during CV detection: ${errorDetail}`);
+        notify("error", "Detection Failed", errorDetail);
       }
-    } catch (err) {
-      addLog("Error running target detection pipeline.");
+    } catch (err: any) {
+      const msg = err?.message || "Network error or backend unreachable.";
+      addLog(`Error running target detection pipeline: ${msg}`);
+      notify("error", "Detection Pipeline Error", msg);
       console.error(err);
     } finally {
       setIsDetecting(false);
@@ -1195,7 +1962,7 @@ export default function DashboardPage() {
     if (isCameraActive) {
       try {
         addLog("Disconnecting camera source...");
-        const res = await fetch(`${BACKEND_URL}/api/v1/camera/stop`, { method: "POST" });
+        const res = await fetch(`${BACKEND_URL}/api/v1/camera/stop`, { credentials: "include", method: "POST" });
         if (res.ok) {
           setIsCameraActive(false);
           addLog("Camera disconnected.");
@@ -1211,7 +1978,7 @@ export default function DashboardPage() {
           const [w, h] = cameraResolution.split("x");
           url += `&width=${w}&height=${h}`;
         }
-        const res = await fetch(url, { method: "POST" });
+        const res = await fetch(url, { credentials: "include", method: "POST" });
         if (res.ok) {
           setIsCameraActive(true);
           addLog(
@@ -1236,13 +2003,14 @@ export default function DashboardPage() {
         ? "Analyzing frame using Contour Detection ONLY (bypassing AprilTags)..."
         : "Analyzing frame for rectangular paper target. Calibrating homography..."
     );
+    const effectiveBypass = bypassAprilTag || registrationMode === "tagless_sift";
     try {
-      const res = await fetch(`${BACKEND_URL}/api/v1/camera/calibrate?session_id=${activeSession.id}&bypass_apriltag=${bypassAprilTag}`, { method: "POST" });
+      const res = await fetch(`${BACKEND_URL}/api/v1/camera/calibrate?session_id=${activeSession.id}&bypass_apriltag=${effectiveBypass}&registration_mode=${encodeURIComponent(registrationMode)}`, { credentials: "include", method: "POST" });
       if (res.ok) {
         const data = await res.json();
         setBaselineUrl(withCacheBuster(data.file_path));
         setCurrentFrameUrl(null);
-        if (typeof data.method === "string" && data.method.startsWith("fallback")) {
+        if (data.method === "fallback") {
           addLog("⚠️ Calibration completed using fallback center-crop. (Paper corners not detected. Check lighting/contrast).");
         } else {
           addLog("Target calibration completed. Perspective rectified to 1000x1000 pixels.");
@@ -1263,12 +2031,12 @@ export default function DashboardPage() {
     setIsCapturingBeforeFire(true);
     addLog("Capturing pristine baseline target frame (before fire)...");
     try {
-      const res = await fetch(`${BACKEND_URL}/api/v1/camera/before_fire?session_id=${activeSession.id}`, { method: "POST" });
+      const res = await fetch(`${BACKEND_URL}/api/v1/camera/before_fire?session_id=${activeSession.id}`, { credentials: "include", method: "POST" });
       if (res.ok) {
         const data = await res.json();
         setBaselineUrl(withCacheBuster(data.file_path));
         setCurrentFrameUrl(null);
-        if (typeof data.method === "string" && data.method.startsWith("fallback")) {
+        if (data.method === "fallback") {
           addLog("📷 Pristine baseline target frame captured via fallback center-crop.");
         } else {
           addLog("📷 Pristine baseline target frame captured and registered (perspective rectified).");
@@ -1290,30 +2058,57 @@ export default function DashboardPage() {
     const val = parseFloat(e.target.value);
     setZoomFactor(val);
     try {
-      await fetch(`${BACKEND_URL}/api/v1/camera/zoom?factor=${val}`, { method: "POST" });
+      await fetch(`${BACKEND_URL}/api/v1/camera/zoom?factor=${val}`, { credentials: "include", method: "POST" });
     } catch (err) {
       console.error("Failed to update camera zoom:", err);
     }
   };
 
-  // Fetch with a hard timeout so a stalled backend can never leave a button stuck
-  // in its "working..." state forever (the "Trigger Fired stops responding" bug).
-  const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutMs = 60000) => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-      window.clearTimeout(timer);
-    }
-  };
-
-  const handleFire = async () => {
+  const handleFire = async (shooterParam?: any) => {
     if (!activeSession || !isCameraActive || !baselineUrl) return;
+    
+    // Resolve current active shooter based on monitored lane/rimester
+    let activeShooterId: string | null = null;
+    if (typeof shooterParam === "string" && shooterParam !== "[object Object]") {
+      activeShooterId = shooterParam.trim() || null;
+    } else if (shooterParam && typeof shooterParam === "object" && typeof shooterParam.id === "string") {
+      activeShooterId = shooterParam.id.trim() || null;
+    }
+
+    let activeLane = activeShooterCandidate?.lane;
+    if (!activeShooterId && activeShooterCandidate) {
+      if (typeof activeShooterCandidate === "string") {
+        activeShooterId = activeShooterCandidate;
+      } else if (activeShooterCandidate.id && typeof activeShooterCandidate.id === "string") {
+        activeShooterId = activeShooterCandidate.id;
+      } else {
+        const laneKey = typeof activeShooterCandidate.lane === "number" ? activeShooterCandidate.lane : parseInt(activeShooterCandidate.lane, 10);
+        const laneState = laneStates[laneKey];
+        if (laneState?.shooterId) {
+          activeShooterId = typeof laneState.shooterId === "object" ? laneState.shooterId?.id : laneState.shooterId;
+        }
+      }
+    }
+    if (typeof activeLane === "string") {
+      const parsed = parseInt(activeLane, 10);
+      if (!isNaN(parsed)) activeLane = parsed;
+    }
+    if (activeShooterId === "[object Object]" || typeof activeShooterId !== "string") {
+      activeShooterId = null;
+    }
+
     setIsDetecting(true);
-    addLog("FIRED! Capturing camera frame and analyzing bullet hole impacts...");
+    addLog(`FIRED! Capturing camera frame and analyzing bullet hole impacts${activeShooterId ? ` for shooter ${activeShooterId}` : ""}...`);
     try {
-      const res = await fetchWithTimeout(`${BACKEND_URL}/api/v1/camera/fire?session_id=${activeSession.id}`, { method: "POST" }, 120000);
+      let url = `${BACKEND_URL}/api/v1/camera/fire?session_id=${activeSession.id}&registration_mode=${encodeURIComponent(registrationMode)}`;
+      if (activeShooterId) {
+        url += `&shooter_id=${encodeURIComponent(activeShooterId)}`;
+      }
+      if (activeLane !== undefined && activeLane !== null) {
+        url += `&lane=${encodeURIComponent(activeLane)}`;
+      }
+      
+      const res = await fetch(url, { credentials: "include", method: "POST" });
       if (res.ok) {
         const data = await res.json();
         addLog(`Analysis complete. Found ${data.new_shots_count} new bullet holes in frame.`);
@@ -1321,28 +2116,19 @@ export default function DashboardPage() {
           data.shots_detected.forEach((shot: Shot) => {
             addShot(shot);
           });
-        } else {
-          notify("info", "No New Holes Detected", "Frame analyzed — no new impacts found. Check lighting/baseline and fire again.");
         }
         if (data.candidates_detected) {
           setCandidates(data.candidates_detected);
         }
         if (data.current_frame_url) {
-          setCurrentFrameUrl(data.current_frame_url);
+          setCurrentFrameUrl(withCacheBuster(data.current_frame_url));
         }
       } else {
-        const errorData = await res.json().catch(() => ({}));
+        const errorData = await res.json();
         addLog(`Analysis failed: ${errorData.detail || "Server error"}`);
-        notify("error", "Analysis Failed", errorData.detail || "Server error during detection.");
       }
     } catch (err) {
-      if ((err as Error)?.name === "AbortError") {
-        addLog("Analysis timed out after 120s. The server may still be busy — try again shortly.");
-        notify("error", "Analysis Timed Out", "No response from server in 120s. Try again shortly.");
-      } else {
-        addLog("Error executing target detection pipeline.");
-        notify("error", "Detection Error", "Could not reach the backend.");
-      }
+      addLog("Error executing target detection pipeline.");
       console.error(err);
     } finally {
       setIsDetecting(false);
@@ -1353,7 +2139,11 @@ export default function DashboardPage() {
     try {
       const nextVal = !aiVerifierEnabled;
       const res = await fetch(`${BACKEND_URL}/api/v1/config/ai-verifier?enabled=${nextVal}`, {
-        method: "POST"
+        method: "POST",
+        // Stage 4-R: the toggle is authenticated now (technician/developer) —
+        // send the session cookie cross-origin so a signed-in technician's
+        // click still works.
+        credentials: "include"
       });
       if (res.ok) {
         const data = await res.json();
@@ -1367,278 +2157,188 @@ export default function DashboardPage() {
   };
 
 
+  // Header operations: keep the exact original sequence — targets are
+  // refreshed from the server before the modal opens.
+  const openCreateSession = async () => {
+    await syncTargetsFromServer();
+    setShowCreateModal(true);
+  };
+
+  const openManageTargets = async () => {
+    await syncTargetsFromServer();
+    setShowManageTargetsModal(true);
+  };
+
+  // Stage 4-A role hotbar: the bar renders only for a recognized,
+  // signed-in workspace. Developers may preview any workspace role;
+  // every other account must have a view role matching its real role.
+  // Anything else (signed out, auth still resolving, transient role
+  // mismatch, offline restore) fails closed — no shortcuts are shown.
+  const hotbarRole: ViewRole | null =
+    authInitialized && isAuthenticated && user
+      ? user.role === "developer"
+        ? userRole
+        : userRole === user.role
+          ? userRole
+          : null
+      : null;
+
+  const scrollToHotbarSection = (section: HotbarSection) => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = reduceMotion ? "auto" : "smooth";
+    if (section === "top") {
+      window.scrollTo({ top: 0, behavior });
+      return;
+    }
+    const id =
+      section === "technician-cameras"
+        ? typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1280px)").matches
+          ? "technician-camera-panel-desktop"
+          : "technician-camera-panel-mobile"
+        : section === "instructor-roster"
+          ? "instructor-roster-panel"
+          : "developer-admin-panel";
+    document.getElementById(id)?.scrollIntoView({ behavior, block: "start" });
+  };
+
+  // Shared workspace-tab handler for the instructor nav and hotbar. Kept
+  // byte-for-byte with the original inline behavior (candidate cleared on
+  // "session") so the Stage 2/3 contract is unchanged.
+  const handleInstructorTabChange = (tab: "session" | "review") => {
+    setInstructorTab(tab);
+    if (tab === "session") setActiveShooterCandidate(null);
+  };
+
+  if (!isMounted || !authInitialized) {
+    return (
+      <main className="min-h-screen bg-bg-dark flex items-center justify-center text-xs text-text-disabled">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-neon animate-ping" />
+          <span>Initializing TARIS System...</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="min-h-screen bg-bg-dark flex items-center justify-center text-xs text-text-disabled">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-neon animate-ping" />
+          <span>Session expired. Redirecting to sign in...</span>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="min-h-screen flex flex-col p-4 md:p-6 lg:p-8 space-y-6">
-      
-      {/* Top Banner Header */}
-      <header className="flex flex-col gap-4 border-b border-divider-custom pb-4">
-        <div className="flex flex-row justify-between items-center gap-4 w-full">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-neon animate-pulse neon-glow" />
-              <h1 className="text-lg md:text-2xl font-bold font-mono tracking-wider uppercase text-text-primary">
-                PILSS Platform
-              </h1>
-              <span className="text-[9px] md:text-[10px] px-1.5 py-0.5 border border-border-custom rounded-full font-mono bg-surface-secondary text-text-disabled">
-                v1.0.0
-              </span>
-            </div>
-            <p className="hidden md:block text-xs text-text-disabled font-mono mt-0.5">
-              Precision-Impact-Localization-and-Scoring-System
-            </p>
+      {/* Temporary Actions & Registration Mode Menu */}
+      <div className="w-full bg-surface-secondary/80 border border-divider-custom rounded-xl p-3 px-4 shadow-lg backdrop-blur-md flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="flex h-2.5 w-2.5 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
+            <span className="text-xs font-mono font-bold tracking-wider uppercase text-text-primary">
+              Homography Registration Engine:
+            </span>
           </div>
-
-          <div className="flex items-center gap-3">
-            {/* Theme Toggle Button */}
-            <button
-              onClick={toggleTheme}
-              className="flex items-center justify-center p-2 rounded-lg border border-border-custom bg-surface-secondary hover:bg-surface-secondary text-text-secondary hover:text-text-primary transition active:scale-95 shadow-md cursor-pointer"
-              aria-label="Toggle Theme Mode"
-              title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-            >
-              {theme === "dark" ? (
-                <Sun className="w-5 h-5 text-warning-val" />
-              ) : (
-                <Moon className="w-5 h-5 text-indigo-600" />
-              )}
-            </button>
-
-            <ConnectionStatus />
-            
-            {/* Hamburger Menu Controls */}
-            <div className="relative font-mono">
-              <button
-                onClick={() => setMenuOpen(!menuOpen)}
-                className="flex items-center justify-center p-2 rounded-lg border border-border-custom bg-surface-secondary hover:bg-surface-secondary text-text-secondary hover:text-text-primary transition active:scale-95 shadow-md"
-                aria-label="Toggle Controls Menu"
-              >
-                {menuOpen ? <X className="w-5 h-5 text-neon" /> : <Menu className="w-5 h-5" />}
-              </button>
-
-              {menuOpen && (
-                <div className="glass-panel z-50 p-4 w-72 absolute right-0 top-11 flex flex-col gap-4 border border-border-custom shadow-2xl bg-surface/95 backdrop-blur-md rounded-xl animate-fade-in font-mono">
-                  
-                  {/* Section 1: User Role Selection */}
-                  <div className="flex flex-col gap-2">
-                    <span className="text-[9px] uppercase text-text-disabled tracking-wider font-bold">Select User Role</span>
-                    <div className="flex flex-col bg-surface-secondary border border-divider-custom rounded-lg p-1 gap-1">
-                      <button
-                        onClick={() => {
-                          setUserRole("technician");
-                          setMenuOpen(false);
-                        }}
-                        className={`px-3 py-2 rounded-md text-xs font-bold transition-all text-left flex justify-between items-center ${
-                          userRole === "technician"
-                            ? "bg-error-val text-white shadow-md"
-                            : "text-text-disabled hover:text-text-primary hover:bg-surface-secondary"
-                        }`}
-                      >
-                        <span>TECHNICIAN</span>
-                        {userRole === "technician" && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
-                      </button>
-                      <button
-                        onClick={() => {
-                          setUserRole("instructor");
-                          setMenuOpen(false);
-                        }}
-                        className={`px-3 py-2 rounded-md text-xs font-bold transition-all text-left flex justify-between items-center ${
-                          userRole === "instructor"
-                            ? "bg-primary text-white shadow-md"
-                            : "text-text-disabled hover:text-text-primary hover:bg-surface-secondary"
-                        }`}
-                      >
-                        <span>INSTRUCTOR</span>
-                        {userRole === "instructor" && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
-                      </button>
-                      <button
-                        onClick={() => {
-                          setUserRole("shooter");
-                          setMenuOpen(false);
-                        }}
-                        className={`px-3 py-2 rounded-md text-xs font-bold transition-all text-left flex justify-between items-center ${
-                          userRole === "shooter"
-                            ? "bg-success-val text-white shadow-md"
-                            : "text-text-disabled hover:text-text-primary hover:bg-surface-secondary"
-                        }`}
-                      >
-                        <span>SHOOTER</span>
-                        {userRole === "shooter" && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Section 2: Shooter / Target Profile Selector */}
-                  {(userRole === "shooter" || userRole === "instructor") && (
-                    <div className="flex flex-col gap-2 pt-3 border-t border-divider-custom">
-                      <span className="text-[9px] uppercase text-text-disabled tracking-wider font-bold">Shooter / Target Profile</span>
-                      <div className="flex flex-col gap-2 bg-surface-secondary border border-divider-custom rounded-lg p-2.5">
-                        <span className="text-[10px] text-text-disabled truncate">
-                          Active: <span className="text-text-primary font-bold">{activeShooterCandidate?.shooter_name || activeShooterCandidate?.name || "All Target Shots"}</span>
-                        </span>
-                        
-                        <select
-                          value={activeShooterCandidate?.id || ""}
-                          onChange={(e) => {
-                            const selected = activeUnitShooters.find(t => t.id === e.target.value);
-                            setActiveShooterCandidate(selected || null);
-                            setMenuOpen(false);
-                          }}
-                          className="w-full bg-surface border border-border-custom rounded-md px-2 py-1.5 text-xs text-text-primary focus:outline-none focus:border-neon transition cursor-pointer"
-                        >
-                          <option value="">All Target Shots</option>
-                          {activeUnitShooters.map((shooter) => (
-                            <option key={shooter.id} value={shooter.id}>
-                              {shooter.shooter_name || shooter.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Section 3: AI Verifier (Technician Config) */}
-                  {userRole === "technician" && (
-                    <div className="flex flex-col gap-2 pt-3 border-t border-divider-custom">
-                      <span className="text-[9px] uppercase text-text-disabled tracking-wider font-bold">Technician Tools</span>
-                      <button
-                        onClick={() => {
-                          toggleAiVerifier();
-                          setMenuOpen(false);
-                        }}
-                        className={`flex items-center justify-between w-full px-3 py-2 border rounded-lg text-xs font-mono font-bold transition-all duration-150 active:scale-95 shadow-md ${
-                          aiVerifierEnabled
-                            ? "bg-success-val/15 border-emerald-500/30 text-success-val hover:bg-emerald-900/20"
-                            : "bg-warning-val/15 border-amber-500/30 text-warning-val hover:bg-amber-900/40"
-                        }`}
-                        title="Toggle whether YOLO/SAHI verifies candidate bullet holes"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className={`w-1.5 h-1.5 rounded-full ${aiVerifierEnabled ? "bg-emerald-400 animate-pulse neon-glow" : "bg-emerald-400"}`} />
-                          <span>AI VERIFIER: {aiVerifierEnabled ? "ACTIVE" : "BYPASSED"}</span>
-                        </div>
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Section 4: Workspace Actions */}
-                  {(userRole === "technician" || userRole === "instructor") && (
-                    <div className="flex flex-col gap-2 pt-3 border-t border-divider-custom">
-                      <span className="text-[9px] uppercase text-text-disabled tracking-wider font-bold">Workspace Actions</span>
-                      <div className="flex flex-col gap-2">
-                        {userRole === "technician" && (
-                          <button
-                            onClick={() => {
-                              setShowCreateTargetModal(true);
-                              setMenuOpen(false);
-                            }}
-                            className="flex items-center justify-center gap-2 px-3 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-lg border border-border-custom shadow-md active:scale-95 transition w-full"
-                          >
-                            <PlusCircle className="w-3.5 h-3.5" />
-                            <span>CREATE TARGET</span>
-                          </button>
-                        )}
-
-                        {userRole === "technician" && (
-                          <button
-                            onClick={() => {
-                              setShowManageTargetsModal(true);
-                              setMenuOpen(false);
-                            }}
-                            className="flex items-center justify-center gap-2 px-3 py-2 bg-surface-secondary hover:bg-hover-val text-text-primary text-xs font-bold rounded-lg border border-border-custom shadow-md active:scale-95 transition w-full"
-                          >
-                            <Trash className="w-3.5 h-3.5 text-error-val" />
-                            <span>MANAGE TARGETS</span>
-                          </button>
-                        )}
-                        
-                        {userRole === "technician" && (
-                          <label className="flex items-center justify-center gap-2 px-3 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-lg border border-border-custom shadow-md active:scale-95 transition cursor-pointer w-full text-center">
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>IMPORT UNIT CSV</span>
-                            <input
-                              type="file"
-                              accept=".csv"
-                              onChange={(e) => {
-                                handleCsvUpload(e);
-                                setMenuOpen(false);
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                        )}
-                        
-                        {(userRole === "technician" || userRole === "instructor") && (
-                          <button
-                            onClick={() => {
-                              setShowCreateModal(true);
-                              setMenuOpen(false);
-                            }}
-                            className="flex items-center justify-center gap-2 px-3 py-2 bg-success-val hover:bg-success-val/85 text-white text-xs font-bold rounded-lg border border-border-custom shadow-md active:scale-95 transition w-full"
-                          >
-                            <PlusCircle className="w-3.5 h-3.5" />
-                            <span>NEW SESSION</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>        
-      </header>
-
-      {/* Instructor Sub-navigation Bar */}
-      {userRole === "instructor" && (
-        <div className="flex flex-wrap items-center justify-between border border-divider-custom bg-surface/85 backdrop-blur-md rounded-lg p-2.5 md:p-3.5 mb-4 md:mb-6 font-mono gap-2 md:gap-4 animate-fade-in text-[10px] md:text-xs">
-          <div className="flex items-center gap-2 md:gap-4">
-            <span className="text-[10px] md:text-xs text-indigo-600 font-bold uppercase tracking-wider">Instructor Workspace:</span>
-            <div className="flex bg-surface-secondary border border-border-custom rounded p-0.5 gap-1">
-              <button
-                onClick={() => {
-                  setInstructorTab("session");
-                  setActiveShooterCandidate(null);
-                }}
-                className={`px-3 py-1 md:px-4 md:py-1.5 rounded text-[10px] md:text-xs font-bold transition-all duration-150 ${
-                  instructorTab === "session"
-                    ? "bg-indigo-600 text-text-primary shadow"
-                    : "text-text-disabled hover:text-text-primary hover:bg-surface-secondary"
-                }`}
-              >
-                SHOOTER DETAILS
-              </button>
-              <button
-                onClick={() => setInstructorTab("review")}
-                className={`px-3 py-1 md:px-4 md:py-1.5 rounded text-[10px] md:text-xs font-bold transition-all duration-150 relative ${
-                  instructorTab === "review"
-                    ? "bg-indigo-600 text-text-primary shadow"
-                    : "text-text-disabled hover:text-text-primary hover:bg-surface-secondary"
-                }`}
-              >
-                REVIEW QUEUE
-                {reviewShots.length > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 bg-rose-600 text-text-primary font-sans font-extrabold text-[8px] md:text-[9px] w-4 h-4 md:w-4.5 md:h-4.5 flex items-center justify-center rounded-full animate-bounce shadow">
-                    {reviewShots.length}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-          <div className="text-[9px] md:text-[10px] text-text-disabled">
-            {activeSession ? (
-              <span>ACTIVE SESSION: <span className="text-text-primary font-bold">{activeSession.name}</span></span>
-            ) : (
-              <span>NO SESSION ACTIVE</span>
-            )}
-          </div>
+          <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[11px] font-mono border border-divider-custom text-text-secondary bg-surface-primary">
+            {registrationMode === "apriltag" ? "Tag Homography (AprilTag Fiducials)" : "Force SIFT Homography (Tagless Descriptors)"}
+          </span>
         </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSetRegistrationMode("apriltag")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition flex items-center gap-2 border ${
+              registrationMode === "apriltag"
+                ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/60 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+                : "bg-surface-primary hover:bg-surface-secondary text-text-disabled hover:text-text-primary border-divider-custom"
+            }`}
+            title="Use AprilTag corner markers for homography transformation"
+          >
+            <span className={`w-2 h-2 rounded-full ${registrationMode === "apriltag" ? "bg-emerald-400" : "bg-text-disabled"}`} />
+            <span>Tag Homography (AprilTag)</span>
+            {registrationMode === "apriltag" && (
+              <span className="text-[10px] bg-emerald-500/30 text-emerald-300 px-1.5 py-0.2 rounded font-semibold">ACTIVE</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSetRegistrationMode("tagless_sift")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold uppercase transition flex items-center gap-2 border ${
+              registrationMode === "tagless_sift"
+                ? "bg-amber-500/20 text-amber-400 border-amber-500/60 shadow-[0_0_12px_rgba(245,158,11,0.3)]"
+                : "bg-surface-primary hover:bg-surface-secondary text-text-disabled hover:text-text-primary border-divider-custom"
+            }`}
+            title="Force SIFT & visual anchor alignment, bypassing AprilTag detection"
+          >
+            <span className={`w-2 h-2 rounded-full ${registrationMode === "tagless_sift" ? "bg-amber-400" : "bg-text-disabled"}`} />
+            <span>Force SIFT Homography</span>
+            {registrationMode === "tagless_sift" && (
+              <span className="text-[10px] bg-amber-500/30 text-amber-300 px-1.5 py-0.2 rounded font-semibold">ACTIVE</span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Application shell header: brand, live status, account & operations, session context */}
+      <AppShellHeader
+        user={user}
+        isAuthenticated={isAuthenticated}
+        authInitialized={authInitialized}
+        userRole={userRole}
+        theme={theme}
+        onCycleTheme={toggleTheme}
+        onRefresh={() => void refreshDashboard()}
+        refreshing={dashboardRefreshing}
+        onUserRoleChange={setUserRole}
+        onLogout={handleLogout}
+        activeSession={activeSession}
+        shooters={activeUnitShooters}
+        activeShooter={activeShooterCandidate}
+        onShooterChange={setActiveShooterCandidate}
+        aiVerifierEnabled={aiVerifierEnabled}
+        onToggleAiVerifier={toggleAiVerifier}
+        onCreateTarget={() => setShowCreateTargetModal(true)}
+        onManageTargets={openManageTargets}
+        onImportCsv={handleCsvUpload}
+        onNewSession={openCreateSession}
+        onCloseSession={handleCloseSession}
+      />
+
+      {/* Dashboard-level recovery: a crash inside the workspace subtree
+          shows a TARIS retry panel; the header and toasts above/below
+          this boundary stay functional. */}
+      <ErrorBoundary>
+
+      {/* Instructor workspace navigation (role-locked view switch) */}
+      {userRole === "instructor" && (
+        <InstructorWorkspaceNav
+          activeTab={instructorTab}
+          onTabChange={handleInstructorTabChange}
+          reviewCount={reviewShots.length}
+          hasActiveSession={Boolean(activeSession)}
+          onEndSession={handleEndSession}
+        />
       )}
 
       {/* Main Grid dashboard layout */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
         
-        {(userRole === "shooter" || (userRole === "instructor" && activeShooterCandidate !== null)) ? (
+        {userRole === "developer" ? (
+          <div id="developer-admin-panel" className="col-span-1 xl:col-span-12 w-full">
+            <AdminPanel tab={adminTab} onTabChange={setAdminTab} />
+          </div>
+        ) : userRole === "shooter" ? (
           <ShooterDashboard
             userRole={userRole}
             activeShooterCandidate={activeShooterCandidate}
@@ -1675,6 +2375,7 @@ export default function DashboardPage() {
             instructorTab={instructorTab}
             setInstructorTab={setInstructorTab}
             reviewShots={reviewShots}
+            reviewQueueError={reviewQueueError}
             fetchReviewShots={fetchReviewShots}
             handleViewReviewShot={handleViewReviewShot}
             handleApproveReviewShot={handleApproveReviewShot}
@@ -1701,10 +2402,28 @@ export default function DashboardPage() {
             handleDetectUpload={handleDetectUpload}
             sessionDetailsTab={sessionDetailsTab}
             setSessionDetailsTab={setSessionDetailsTab}
-            getUnitCandidates={getUnitCandidates}
             activeShooterCandidate={activeShooterCandidate}
             setActiveShooterCandidate={setActiveShooterCandidate}
             activeUnitShooters={activeUnitShooters}
+            rosterError={unitRosterError}
+            handleCloseSession={handleCloseSession}
+            mobileValidShots={mobileValidShots}
+            mobileMissedShots={mobileMissedShots}
+            mobileGroupingMm={mobileGroupingMm}
+            mobileGroupingInches={mobileGroupingInches}
+            mobileTotalScore={mobileTotalScore}
+            laneStates={laneStates}
+            onStartGrouping={handleStartGrouping}
+            onEndGrouping={handleEndGrouping}
+            onStartApplication={handleStartApplication}
+            onEndApplication={handleEndApplication}
+            onStartSnap={handleStartSnap}
+            onEndSnap={handleEndSnap}
+            onStartMoving={handleStartMoving}
+            onEndMoving={handleEndMoving}
+            onSwapRoles={handleSwapRoles}
+            cameraMappings={cameraMappings}
+            onOpenCreateSession={() => setShowCreateModal(true)}
           />
         ) : (
           <TechnicianDashboard
@@ -1733,612 +2452,53 @@ export default function DashboardPage() {
             sessionDetailsTab={sessionDetailsTab}
             setSessionDetailsTab={setSessionDetailsTab}
             logs={logs}
+            handleCloseSession={handleCloseSession}
+            cameraMappings={cameraMappings}
+            selectedLane={selectedLane}
+            onSelectLane={handleSelectLane}
+            onTestConnection={handleTestConnection}
+            onSaveCameraMapping={handleSaveCameraMapping}
+            isTestingConnection={isTestingConnection}
+            isSavingMapping={isSavingMapping}
+            cameraMappingsError={cameraMappingsError}
           />
         )}
       </div>
 
-      {/* New Session Modal Overlay */}
-       {showCreateModal && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black/70 backdrop-blur-md z-50 p-4 animate-fade-in">
-          <div className={`glass-panel w-full max-h-[90vh] overflow-y-auto p-6 border-border-custom relative scrollbar-thin transition-all duration-300 ${
-            setupStep === 3 ? "max-w-4xl" : "max-w-md"
-          }`}>
-            
-            {/* Header */}
-            <div className="flex justify-between items-center mb-4 pb-3 border-b border-divider-custom">
-              <h3 className="text-base font-bold font-mono tracking-wider uppercase text-text-primary">
-                {setupStep === 1 && "Step 1: Session Details"}
-                {setupStep === 2 && "Step 2: Unit Personnel Loaded"}
-                {setupStep === 3 && "Step 3: Lane Assignments"}
-              </h3>
-              
-              {/* Step indicator */}
-              <div className="flex items-center gap-1.5 font-mono text-[10px]">
-                <span className={`px-2 py-0.5 rounded ${setupStep === 1 ? "bg-indigo-600 text-text-primary font-bold" : "bg-surface-secondary text-text-disabled"}`}>1</span>
-                <span className="text-text-secondary">/</span>
-                <span className={`px-2 py-0.5 rounded ${setupStep === 2 ? "bg-indigo-600 text-text-primary font-bold" : "bg-surface-secondary text-text-disabled"}`}>2</span>
-                <span className="text-text-secondary">/</span>
-                <span className={`px-2 py-0.5 rounded ${setupStep === 3 ? "bg-indigo-600 text-text-primary font-bold" : "bg-surface-secondary text-text-disabled"}`}>3</span>
-              </div>
-            </div>
+      {/* New Session wizard: extracted to components/dashboard/NewSessionWizard (Stage 3B). */}
+      <NewSessionWizard
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        onLog={addLog}
+        onSyncTargets={syncTargetsFromServer}
+        onShooterStatusChange={(personId, nextStatus) =>
+          setActiveUnitShooters(prev => prev.map(s => (s.id === personId || s.shooter_id === personId) ? { ...s, status: nextStatus } : s))
+        }
+        onSessionActivated={activateSessionFromWizard}
+        targetDefinitions={targetDefinitions}
+        newSessionUnitNumber={newSessionUnitNumber}
+        setNewSessionUnitNumber={setNewSessionUnitNumber}
+        newSessionDate={newSessionDate}
+        setNewSessionDate={setNewSessionDate}
+        newSessionTargetType={newSessionTargetType}
+        setNewSessionTargetType={setNewSessionTargetType}
+        newSessionRange={newSessionRange}
+        setNewSessionRange={setNewSessionRange}
+        newSessionDrillType={newSessionDrillType}
+        setNewSessionDrillType={setNewSessionDrillType}
+        newSessionBulletsPerDrill={newSessionBulletsPerDrill}
+        setNewSessionBulletsPerDrill={setNewSessionBulletsPerDrill}
+        newSessionBulletCaliber={newSessionBulletCaliber}
+        setNewSessionBulletCaliber={setNewSessionBulletCaliber}
+      />
 
-            {/* STEP 1: SESSION DETAILS */}
-            {setupStep === 1 && (
-              <form onSubmit={handleCreateSessionWizardStep1} className="space-y-4">
-                {/* Row 1: Unit Number & Date/Time */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono uppercase text-text-disabled">Unit Number</label>
-                    <select
-                      required
-                      value={newSessionUnitNumber}
-                      onChange={(e) => setNewSessionUnitNumber(e.target.value)}
-                      className="w-full bg-surface-secondary border border-border-custom rounded px-3 py-2 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition cursor-pointer"
-                    >
-                      <option value="">Select Unit</option>
-                      <option value="1A">Unit 1A (Pvt Kumar, Singh, Ali...)</option>
-                      <option value="1B">Unit 1B (Pvt Patil, Sharma, Rao...)</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono uppercase text-text-disabled">Date & Time</label>
-                    <input
-                      type="datetime-local"
-                      required
-                      value={newSessionDate}
-                      onChange={(e) => setNewSessionDate(e.target.value)}
-                      className="w-full bg-surface-secondary border border-border-custom rounded px-3 py-2 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition"
-                    />
-                  </div>
-                </div>
-
-                {/* Row 2: Target Type */}
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-text-disabled">Target Type</label>
-                  <select
-                    value={newSessionTargetType}
-                    onChange={(e) => setNewSessionTargetType(e.target.value)}
-                    className="w-full bg-surface-secondary border border-border-custom rounded px-3 py-2 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition"
-                  >
-                    {targetDefinitions.map((target) => (
-                      <option key={target.id} value={target.id}>
-                        {target.name} ({target.width_mm}x{target.height_mm} mm)
-                      </option>
-                    ))}
-                    {targetDefinitions.length === 0 && (
-                      <>
-                        <option value="figure_eleven">Figure Eleven (580x885 mm)</option>
-                        <option value="issf_10m_air_rifle">ISSF 10m Air Rifle (80x80 mm)</option>
-                        <option value="real_figure_11">Real Figure 11 (580x885 mm)</option>
-                      </>
-                    )}
-                  </select>
-                </div>
-
-                {/* Target Preview */}
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono uppercase text-text-disabled">Target Preview</label>
-                  <TargetPreview 
-                    target={
-                      targetDefinitions.find(t => t.id === newSessionTargetType) || 
-                      (newSessionTargetType === "figure_eleven" ? {
-                        name: "Figure Eleven",
-                        width_mm: 580.0,
-                        height_mm: 885.0,
-                        bullseyes: [],
-                        scoring_regions: [
-                          { id: 1, name: "Outer Torso", value: 4, x_min_mm: 40.0, y_min_mm: 42.5, x_max_mm: 540.0, y_max_mm: 842.5 },
-                          { id: 2, name: "Inner Center", value: 5, x_min_mm: 190.0, y_min_mm: 292.5, x_max_mm: 390.0, y_max_mm: 592.5 }
-                        ],
-                        bullet_compatibility: ["5.56", "7.62", "9.0"],
-                        decimal_scoring_supported: false
-                      } : newSessionTargetType === "issf_10m_air_rifle" ? {
-                        name: "ISSF 10m Air Rifle",
-                        width_mm: 80.0,
-                        height_mm: 80.0,
-                        bullseyes: [{
-                          id: 1, center_x_mm: 40, center_y_mm: 40, scoring_rule: "inward",
-                          rings: [
-                            { value: 10, outer_radius_mm: 0.25 },
-                            { value: 9, outer_radius_mm: 2.75 },
-                            { value: 8, outer_radius_mm: 5.25 },
-                            { value: 7, outer_radius_mm: 7.75 },
-                            { value: 6, outer_radius_mm: 10.25 },
-                            { value: 5, outer_radius_mm: 12.75 },
-                            { value: 4, outer_radius_mm: 15.25 },
-                            { value: 3, outer_radius_mm: 17.75 },
-                            { value: 2, outer_radius_mm: 20.25 },
-                            { value: 1, outer_radius_mm: 22.75 }
-                          ]
-                        }],
-                        bullet_compatibility: ["5.56", "7.62", "9.0"],
-                        decimal_scoring_supported: true
-                      } : {
-                        name: "Real Figure 11",
-                        width_mm: 580.0,
-                        height_mm: 885.0,
-                        bullseyes: [],
-                        scoring_regions: [
-                          { id: 1, name: "Outer Torso", value: 4, x_min_mm: 40.0, y_min_mm: 42.5, x_max_mm: 540.0, y_max_mm: 842.5 },
-                          { id: 2, name: "Inner Center", value: 5, x_min_mm: 190.0, y_min_mm: 292.5, x_max_mm: 390.0, y_max_mm: 592.5 }
-                        ],
-                        bullet_compatibility: ["5.56", "7.62", "9.0"],
-                        decimal_scoring_supported: false
-                      })
-                    }
-                    className="h-32 w-full"
-                  />
-                </div>
-
-                {/* Range & Drill Type */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono uppercase text-text-disabled">Range</label>
-                    <select
-                      value={newSessionRange}
-                      onChange={(e) => setNewSessionRange(e.target.value)}
-                      className="w-full bg-surface-secondary border border-border-custom rounded px-3 py-2 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition"
-                    >
-                      <option value="25m">25m</option>
-                      <option value="50m">50m</option>
-                      <option value="75m">75m</option>
-                      <option value="100m">100m</option>
-                      <option value="200m">200m</option>
-                      <option value="300m">300m</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono uppercase text-text-disabled">Drill Type</label>
-                    <select
-                      value={newSessionDrillType}
-                      onChange={(e) => setNewSessionDrillType(e.target.value)}
-                      className="w-full bg-surface-secondary border border-border-custom rounded px-3 py-2 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition"
-                    >
-                      <option value="Stationary">Stationary</option>
-                      <option value="Moving">Moving</option>
-                      <option value="Dynamic">Dynamic</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Rounds Per Shooter & Caliber */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono uppercase text-text-disabled">Rounds Per Shooter</label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      max="100"
-                      value={newSessionBulletsPerDrill}
-                      onChange={(e) => setNewSessionBulletsPerDrill(parseInt(e.target.value) || 5)}
-                      className="w-full bg-surface-secondary border border-border-custom rounded px-3 py-2 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-mono uppercase text-text-disabled">Caliber</label>
-                    <select
-                      value={newSessionBulletCaliber}
-                      onChange={(e) => setNewSessionBulletCaliber(parseFloat(e.target.value))}
-                      className="w-full bg-surface-secondary border border-border-custom rounded px-3 py-2 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition"
-                    >
-                      <option value="5.56">5.56 mm</option>
-                      <option value="7.62">7.62 mm</option>
-                      <option value="9.0">9.0 mm</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCreateModal(false);
-                      setSetupStep(1);
-                    }}
-                    className="px-4 py-2 border border-border-custom hover:bg-surface-secondary rounded text-xs font-mono text-text-disabled hover:text-text-primary transition"
-                  >
-                    CANCEL
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-text-primary font-mono text-xs font-bold rounded shadow-lg active:scale-95 transition"
-                  >
-                    CONTINUE
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* STEP 2: UNIT PERSONNEL */}
-            {setupStep === 2 && (
-              <div className="space-y-5">
-                <div className="p-4 bg-alternate border border-divider-custom rounded-xl space-y-2 font-mono">
-                  <div className="flex justify-between items-center text-xs border-b border-divider-custom pb-2">
-                    <span className="text-text-disabled uppercase">Unit:</span>
-                    <span className="text-text-primary font-bold">{createdUnitNumber}</span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs pt-1">
-                    <span className="text-text-disabled uppercase">Personnel Count:</span>
-                    <span className="text-neon font-bold">{unitPersonnel.length}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <h4 className="text-[10px] font-mono uppercase text-text-disabled tracking-wider">Personnel Roster:</h4>
-                  <div className="bg-surface-secondary border border-border-custom rounded-lg p-3 max-h-[250px] overflow-y-auto font-mono text-xs text-text-secondary divide-y divide-divider-custom scrollbar-thin">
-                    {unitPersonnel.map((person) => (
-                      <div key={person.id} className="py-2 flex justify-between items-center">
-                        <span className="text-text-primary font-semibold">{person.name}</span>
-                        <span className="text-text-disabled text-[10px]">ID: {person.id}</span>
-                      </div>
-                    ))}
-                    {unitPersonnel.length === 0 && (
-                      <p className="text-center py-6 text-text-disabled">No personnel registered for this unit.</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex justify-between gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSetupStep(1)}
-                    className="px-4 py-2 border border-border-custom hover:bg-surface-secondary rounded text-xs font-mono text-text-disabled hover:text-text-primary transition"
-                  >
-                    BACK
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSetupStep(3)}
-                    className="px-5 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-text-primary font-mono text-xs font-bold rounded shadow-lg active:scale-95 transition"
-                  >
-                    CONTINUE TO LANE ASSIGNMENT
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* STEP 3: LANE ASSIGNMENTS */}
-            {setupStep === 3 && (
-              <div className="space-y-6">
-                
-                {/* Summary Bar */}
-                <div className="grid grid-cols-3 gap-4 text-center font-mono text-[10.5px]">
-                  <div className="bg-emerald-950/20 border border-emerald-500/20 rounded-xl py-2 px-3">
-                    <span className="block text-[8px] text-success-val uppercase tracking-wider mb-0.5">Assigned Shooters</span>
-                    <span className="text-text-primary font-extrabold text-sm">{Object.keys(laneAssignments).length}</span>
-                  </div>
-                  <div className="bg-alternate border border-divider-custom rounded-xl py-2 px-3">
-                    <span className="block text-[8px] text-text-disabled uppercase tracking-wider mb-0.5">Empty Lanes</span>
-                    <span className="text-text-primary font-extrabold text-sm">{20 - Object.keys(laneAssignments).length}</span>
-                  </div>
-                  <div className="bg-indigo-950/20 border border-indigo-500/20 rounded-xl py-2 px-3">
-                    <span className="block text-[8px] text-indigo-600 uppercase tracking-wider mb-0.5">Unassigned</span>
-                    <span className="text-text-primary font-extrabold text-sm">{unitPersonnel.length - Object.keys(laneAssignments).length}</span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch min-h-[400px]">
-                  
-                  {/* Left Column: Available Shooters */}
-                  <div className="md:col-span-4 flex flex-col gap-3 p-4 bg-surface-secondary/50 border border-divider-custom rounded-xl">
-                    <div className="leading-tight">
-                      <h4 className="text-xs font-bold font-mono text-text-primary uppercase tracking-wider">AVAILABLE SHOOTERS</h4>
-                      <p className="text-[9px] text-text-disabled font-mono mt-0.5">Roster of shooters who can be assigned</p>
-                    </div>
-
-                    {/* Search input */}
-                    <input
-                      type="text"
-                      placeholder="🔍 Search name..."
-                      value={availableShootersSearch}
-                      onChange={(e) => setAvailableShootersSearch(e.target.value)}
-                      className="w-full bg-surface-secondary border border-border-custom rounded px-2.5 py-1.5 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition"
-                    />
-
-                    {/* Scrollable list */}
-                    <div className="flex-1 max-h-[300px] overflow-y-auto space-y-1.5 scrollbar-thin pr-1">
-                      {unitPersonnel
-                        .filter(p => !Object.values(laneAssignments).some(a => a.id === p.id))
-                        .filter(p => p.name.toLowerCase().includes(availableShootersSearch.toLowerCase()))
-                        .map(p => (
-                          <div key={p.id} className="p-2 bg-alternate hover:bg-surface-secondary border border-divider-custom rounded-lg flex justify-between items-center text-xs font-mono group transition">
-                            <div className="flex flex-col min-w-0">
-                              <span className="text-text-primary font-semibold truncate">{p.name}</span>
-                              <span className="text-text-disabled text-[9px]">ID: {p.id}</span>
-                            </div>
-                            {assigningLane !== null && (
-                              <button
-                                onClick={() => {
-                                  setLaneAssignments({ ...laneAssignments, [assigningLane]: p });
-                                  setAssigningLane(null);
-                                }}
-                                className="px-2 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[10px] font-bold active:scale-95 transition"
-                              >
-                                ASSIGN
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      {unitPersonnel.filter(p => !Object.values(laneAssignments).some(a => a.id === p.id)).length === 0 && (
-                        <p className="text-center py-10 text-xs text-text-disabled font-mono">No available shooters.</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right Column: Lane Table */}
-                  <div className="md:col-span-8 flex flex-col p-4 bg-surface-secondary/30 border border-divider-custom rounded-xl">
-                    <div className="leading-tight mb-3">
-                      <h4 className="text-xs font-bold font-mono text-text-primary uppercase tracking-wider">LANE ASSIGNMENT TABLE</h4>
-                      <p className="text-[9px] text-text-disabled font-mono mt-0.5">Assign personnel to physical lanes (1-20)</p>
-                    </div>
-
-                    <div className="flex-1 max-h-[350px] overflow-y-auto border border-divider-custom rounded-lg scrollbar-thin">
-                      <table className="w-full border-collapse font-mono text-[11px] text-left">
-                        <thead>
-                          <tr className="bg-alternate text-text-disabled font-bold border-b border-divider-custom">
-                            <th className="py-2.5 px-4 text-center w-16">Lane</th>
-                            <th className="py-2.5 px-3 w-20">Target</th>
-                            <th className="py-2.5 px-4">Assigned Shooter</th>
-                            <th className="py-2.5 px-4 text-right w-24">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-divider-custom">
-                          {Array.from({ length: 20 }, (_, i) => {
-                            const laneNum = i + 1;
-                            const targetId = `T${laneNum.toString().padStart(2, '0')}`;
-                            const assigned = laneAssignments[laneNum];
-                            
-                            return (
-                              <tr key={laneNum} className={`hover:bg-alternate transition ${assigningLane === laneNum ? "bg-indigo-600/10" : ""}`}>
-                                <td className="py-2 px-4 text-center font-bold text-text-secondary">
-                                  {laneNum.toString().padStart(2, '0')}
-                                </td>
-                                <td className="py-2 px-3 text-indigo-600 font-bold">
-                                  {targetId}
-                                </td>
-                                <td className="py-2 px-4">
-                                  {assigned ? (
-                                    <span className="text-text-primary font-bold">{assigned.name}</span>
-                                  ) : (
-                                    <span className="text-text-disabled italic">Empty</span>
-                                  )}
-                                </td>
-                                <td className="py-2 px-4 text-right">
-                                  {assigned ? (
-                                    <button
-                                      onClick={() => {
-                                        const nextAssignments = { ...laneAssignments };
-                                        delete nextAssignments[laneNum];
-                                        setLaneAssignments(nextAssignments);
-                                      }}
-                                      className="px-2 py-0.5 bg-rose-950/40 border border-rose-500/30 text-rose-400 hover:bg-rose-900/40 rounded text-[9px] font-bold active:scale-95 transition"
-                                    >
-                                      REMOVE
-                                    </button>
-                                  ) : (
-                                    <button
-                                      onClick={() => setAssigningLane(laneNum)}
-                                      className={`px-2 py-0.5 rounded text-[9px] font-bold active:scale-95 transition ${
-                                        assigningLane === laneNum
-                                          ? "bg-warning-val text-text-primary animate-pulse"
-                                          : "bg-surface-secondary border border-border-custom text-text-disabled hover:text-text-primary hover:bg-surface-secondary"
-                                      }`}
-                                    >
-                                      {assigningLane === laneNum ? "SELECTING..." : "ASSIGN"}
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                </div>
-
-                <div className="flex justify-between items-center pt-2 border-t border-divider-custom">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSetupStep(2);
-                      setAssigningLane(null);
-                    }}
-                    className="px-4 py-2 border border-border-custom hover:bg-surface-secondary rounded text-xs font-mono text-text-disabled hover:text-text-primary transition"
-                  >
-                    BACK
-                  </button>
-                  
-                  <div className="flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowCreateModal(false);
-                        setSetupStep(1);
-                        setAssigningLane(null);
-                      }}
-                      className="px-4 py-2 border border-border-custom hover:bg-surface-secondary rounded text-xs font-mono text-text-disabled hover:text-text-primary transition"
-                    >
-                      CANCEL
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Object.keys(laneAssignments).length < 1 || isSavingAssignments}
-                      onClick={handleStartSessionWizard}
-                      className="px-5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 disabled:cursor-not-allowed text-text-primary font-mono text-xs font-bold rounded shadow-lg active:scale-95 transition"
-                    >
-                      {isSavingAssignments ? "STARTING..." : "START SESSION"}
-                    </button>
-                  </div>
-                </div>
-
-              </div>
-            )}
-
-            {/* ASSIGNMENT MODAL OVERLAY (Mini overlay when user clicks ASSIGN from lane row) */}
-            {assigningLane !== null && (
-              <div className="fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-50 p-4">
-                <div className="glass-panel max-w-sm w-full p-5 border-border-custom space-y-4">
-                  <div className="flex justify-between items-center border-b border-divider-custom pb-2">
-                    <h4 className="text-sm font-bold font-mono text-text-primary uppercase">
-                      Assign Shooter (Lane {assigningLane.toString().padStart(2, '0')})
-                    </h4>
-                    <button 
-                      onClick={() => setAssigningLane(null)} 
-                      className="text-text-disabled hover:text-text-primary font-bold"
-                    >
-                      ✕
-                    </button>
-                  </div>
-
-                  <div className="space-y-3">
-                    <input
-                      type="text"
-                      placeholder="🔍 Filter available..."
-                      value={availableShootersSearch}
-                      onChange={(e) => setAvailableShootersSearch(e.target.value)}
-                      className="w-full bg-surface-secondary border border-border-custom rounded px-2.5 py-1.5 text-xs font-mono text-text-primary focus:outline-none focus:border-neon transition"
-                    />
-
-                    <div className="max-h-[220px] overflow-y-auto space-y-1.5 scrollbar-thin">
-                      {unitPersonnel
-                        .filter(p => !Object.values(laneAssignments).some(a => a.id === p.id))
-                        .filter(p => p.name.toLowerCase().includes(availableShootersSearch.toLowerCase()))
-                        .map(p => (
-                          <div
-                            key={p.id}
-                            onClick={() => {
-                              setLaneAssignments({ ...laneAssignments, [assigningLane]: p });
-                              setAssigningLane(null);
-                            }}
-                            className="p-2.5 bg-alternate hover:bg-indigo-600/25 border border-divider-custom rounded-lg flex justify-between items-center text-xs font-mono cursor-pointer transition"
-                          >
-                            <span className="text-text-primary font-bold">{p.name}</span>
-                            <span className="text-text-disabled text-[10px]">ID: {p.id}</span>
-                          </div>
-                        ))}
-                      {unitPersonnel.filter(p => !Object.values(laneAssignments).some(a => a.id === p.id)).length === 0 && (
-                        <p className="text-center py-6 text-xs text-text-disabled font-mono">No available shooters matching.</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end pt-2">
-                    <button
-                      onClick={() => setAssigningLane(null)}
-                      className="px-4 py-1.5 border border-border-custom hover:bg-surface-secondary rounded text-xs font-mono text-text-disabled hover:text-text-primary transition"
-                    >
-                      CANCEL
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-          </div>
-        </div>
-       )}
-
-      {/* Manage Targets Modal Overlay */}
-      {showManageTargetsModal && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black/75 backdrop-blur-md z-50 p-4">
-          <div className="glass-panel max-w-2xl w-full max-h-[80vh] overflow-y-auto p-6 border-border-custom relative scrollbar-thin flex flex-col">
-            <div className="flex justify-between items-center mb-6 pb-2 border-b border-divider-custom">
-              <h3 className="text-base font-bold font-mono tracking-wider uppercase text-text-primary flex items-center gap-2">
-                <Trash className="w-4.5 h-4.5 text-red-500" />
-                Target Management Portal
-              </h3>
-              <button 
-                onClick={() => setShowManageTargetsModal(false)}
-                className="text-text-disabled hover:text-text-primary transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-3 pr-2 scrollbar-thin">
-              {targetDefinitions.map((target) => {
-                const isBuiltin = [
-                  "figure_eleven",
-                  "figure_11",
-                  "fig11_47mm_tag",
-                  "figure_11_47mm_tag",
-                  "real_figure_11",
-                  "real_figure_11_with_47_mm_tags",
-                  "cutt_out_figure_11_47mm_tags",
-                  "issf_10m_air_rifle"
-                ].includes(target.id);
-
-                return (
-                  <div 
-                    key={target.id} 
-                    className="flex justify-between items-center p-3 bg-black/35 rounded-lg border border-divider-custom hover:border-border-custom transition"
-                  >
-                    <div className="flex items-center gap-3">
-                      {target.preview_url ? (
-                        <img 
-                          src={`${BACKEND_URL}${target.preview_url}`} 
-                          alt={target.name} 
-                          className="w-10 h-10 object-cover rounded border border-border-custom"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 bg-surface-secondary border border-border-custom rounded flex items-center justify-center">
-                          <span className="text-[8px] font-mono text-text-disabled">NO IMG</span>
-                        </div>
-                      )}
-                      <div>
-                        <div className="text-xs font-bold font-mono text-text-primary flex items-center gap-1.5">
-                          {target.name}
-                          {isBuiltin && (
-                            <span className="text-[8px] px-1 py-0.5 bg-info-val/15 text-info-val border border-blue-500/20 rounded font-mono uppercase">
-                              Built-in
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] font-mono text-text-disabled">
-                          ID: {target.id} • {target.width_mm}x{target.height_mm} mm
-                        </div>
-                      </div>
-                    </div>
-
-                    {!isBuiltin ? (
-                      <button
-                        onClick={() => handleDeleteTarget(target.id)}
-                        className="p-2 bg-red-950/20 hover:bg-red-900/40 border border-red-500/30 hover:border-red-500/50 rounded-lg text-error-val transition hover:scale-105 active:scale-95 flex items-center justify-center"
-                        title="Delete this custom target definition"
-                      >
-                        <Trash className="w-3.5 h-3.5" />
-                      </button>
-                    ) : (
-                      <span className="text-[10px] font-mono text-text-disabled italic pr-2 select-none">
-                        Locked
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-
-              {targetDefinitions.length === 0 && (
-                <div className="text-center py-8 text-xs text-text-disabled font-mono">
-                  No targets found on server.
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-3 pt-4 mt-6 border-t border-divider-custom">
-              <button
-                type="button"
-                onClick={() => setShowManageTargetsModal(false)}
-                className="px-4 py-2 bg-surface-secondary border border-border-custom hover:bg-surface-secondary rounded text-xs font-mono text-text-secondary transition uppercase font-bold"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Target Management Portal: extracted to components/dashboard/ManageTargetsModal (Stage 3B). */}
+      <ManageTargetsModal
+        open={showManageTargetsModal}
+        targetDefinitions={targetDefinitions}
+        onClose={() => setShowManageTargetsModal(false)}
+        onDeleteTarget={handleDeleteTarget}
+      />
 
       {/* New Target Modal Overlay */}
       {showCreateTargetModal && (() => {
@@ -2354,7 +2514,7 @@ export default function DashboardPage() {
         return (
           <div className="fixed inset-0 flex items-center justify-center bg-black/75 backdrop-blur-md z-50 p-4">
             <div className="glass-panel max-w-5xl w-full max-h-[95vh] overflow-y-auto p-6 border-border-custom relative scrollbar-thin">
-              <h3 className="text-base font-bold font-mono tracking-wider uppercase mb-4 text-text-primary">
+              <h3 className="text-base font-bold tracking-wider uppercase mb-4 text-text-primary">
                 Target Designer Studio
               </h3>
               
@@ -2363,7 +2523,7 @@ export default function DashboardPage() {
                   {/* Left Column: Configuration Settings */}
                   <div className="md:col-span-7 space-y-4">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-mono uppercase text-text-disabled">Target Name</label>
+                      <label className="text-[11px] uppercase text-text-disabled">Target Name</label>
                       <input
                         type="text"
                         required
@@ -2376,7 +2536,7 @@ export default function DashboardPage() {
 
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-1">
-                        <label className="text-[10px] font-mono uppercase text-text-disabled">Width (mm)</label>
+                        <label className="text-[11px] uppercase text-text-disabled">Width (mm)</label>
                         <input
                           type="number"
                           step="0.1"
@@ -2388,7 +2548,7 @@ export default function DashboardPage() {
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[10px] font-mono uppercase text-text-disabled">Height (mm)</label>
+                        <label className="text-[11px] uppercase text-text-disabled">Height (mm)</label>
                         <input
                           type="number"
                           step="0.1"
@@ -2403,7 +2563,7 @@ export default function DashboardPage() {
 
                     {/* AprilTag Physical Configurations */}
                     <div className="space-y-1">
-                      <label className="text-[10px] font-mono uppercase text-text-disabled">AprilTag Real Size (mm)</label>
+                      <label className="text-[11px] uppercase text-text-disabled">AprilTag Real Size (mm)</label>
                       <input
                         type="number"
                         step="0.1"
@@ -2417,7 +2577,7 @@ export default function DashboardPage() {
 
                     {/* Target Image Preview Uploader */}
                     <div className="space-y-1.5 border-t border-divider-custom pt-3">
-                      <label className="text-[10px] font-mono uppercase text-text-disabled block">Upload Soft Copy Image (Target Preview)</label>
+                      <label className="text-[11px] uppercase text-text-disabled block">Upload Soft Copy Image (Target Preview)</label>
                       <div className="flex items-center gap-3">
                         <input
                           type="file"
@@ -2431,13 +2591,13 @@ export default function DashboardPage() {
                     {/* Zone Value Editor List */}
                     {customTargetType === "circular" ? (
                       <div className="space-y-2 border-t border-divider-custom pt-3">
-                        <label className="text-[10px] font-mono uppercase text-text-disabled block">Circular Rings list (Sorted by radius)</label>
+                        <label className="text-[11px] uppercase text-text-disabled block">Circular Rings list (Sorted by radius)</label>
                         <div className="max-h-[180px] overflow-y-auto space-y-2 pr-1 scrollbar-thin">
                           {customTargetRings.map((ring, idx) => (
                             <div key={idx} className="flex items-center gap-2 bg-alternate p-2 rounded border border-white/2">
-                              <span className="text-[10px] font-mono text-text-disabled min-w-[50px] font-bold">Ring {idx + 1}</span>
+                              <span className="text-[11px] text-text-disabled min-w-[50px] font-bold">Ring {idx + 1}</span>
                               <div className="flex items-center gap-1.5 flex-1">
-                                <label className="text-[8px] font-mono text-text-disabled uppercase">Val:</label>
+                                <label className="text-[11px] text-text-disabled uppercase">Val:</label>
                                 <input
                                   type="number"
                                   min="0"
@@ -2447,7 +2607,7 @@ export default function DashboardPage() {
                                 />
                               </div>
                               <div className="flex items-center gap-1.5 flex-1">
-                                <label className="text-[8px] font-mono text-text-disabled uppercase">Rad (mm):</label>
+                                <label className="text-[11px] text-text-disabled uppercase">Rad (mm):</label>
                                 <input
                                   type="number"
                                   step="0.05"
@@ -2468,13 +2628,13 @@ export default function DashboardPage() {
                             </div>
                           ))}
                           {customTargetRings.length === 0 && (
-                            <p className="text-[10px] font-mono text-text-disabled text-center py-2">No rings added yet. Draw them on the canvas.</p>
+                            <p className="text-[11px] text-text-disabled text-center py-2">No rings added yet. Draw them on the canvas.</p>
                           )}
                         </div>
                       </div>
                     ) : (
                       <div className="space-y-2 border-t border-divider-custom pt-3">
-                        <label className="text-[10px] font-mono uppercase text-text-disabled block">Rectangular Zones list</label>
+                        <label className="text-[11px] uppercase text-text-disabled block">Rectangular Zones list</label>
                         <div className="max-h-[180px] overflow-y-auto space-y-2 pr-1 scrollbar-thin">
                           {customTargetRegions.map((region) => (
                             <div key={region.id} className="flex items-center gap-2 bg-alternate p-2 rounded border border-white/2">
@@ -2485,7 +2645,7 @@ export default function DashboardPage() {
                                 className="bg-surface-secondary border border-border-custom rounded px-1.5 py-0.5 text-xs font-mono text-text-primary focus:outline-none w-24"
                               />
                               <div className="flex items-center gap-1.5 flex-1">
-                                <label className="text-[8px] font-mono text-text-disabled uppercase">Val:</label>
+                                <label className="text-[11px] text-text-disabled uppercase">Val:</label>
                                 <input
                                   type="number"
                                   value={region.value}
@@ -2493,7 +2653,7 @@ export default function DashboardPage() {
                                   className="w-10 bg-surface-secondary border border-border-custom rounded px-1 py-0.5 text-center text-xs font-mono text-text-primary focus:outline-none"
                                 />
                               </div>
-                              <span className="text-[8px] font-mono text-text-disabled">
+                              <span className="text-[11px] font-mono text-text-disabled">
                                 {region.x_min_mm},{region.y_min_mm} to {region.x_max_mm},{region.y_max_mm} mm
                               </span>
                               <button
@@ -2506,7 +2666,7 @@ export default function DashboardPage() {
                             </div>
                           ))}
                           {customTargetRegions.length === 0 && (
-                            <p className="text-[10px] font-mono text-text-disabled text-center py-2">No zones added yet. Click and drag on the canvas to draw.</p>
+                            <p className="text-[11px] text-text-disabled text-center py-2">No zones added yet. Click and drag on the canvas to draw.</p>
                           )}
                         </div>
                       </div>
@@ -2516,14 +2676,14 @@ export default function DashboardPage() {
                   {/* Right Column: Interactive Canvas Editor */}
                   <div className="md:col-span-5 flex flex-col items-center justify-start bg-alternate border border-divider-custom rounded-lg p-4 space-y-4 min-h-[480px]">
                     <div className="text-center w-full">
-                      <h4 className="text-xs font-bold font-mono text-neon uppercase tracking-wider">Canvas Zone Designer</h4>
+                      <h4 className="text-xs font-bold text-neon uppercase tracking-wider">Canvas Zone Designer</h4>
                       
                       {/* Zone Drawing Mode Selector */}
                       <div className="flex gap-2 justify-center mt-2 mb-1">
                         <button
                           type="button"
                           onClick={() => setCustomTargetType("rectangular")}
-                          className={`px-3 py-1 text-[9px] font-mono font-bold rounded transition-all ${
+                          className={`px-3 py-1 text-[11px] font-bold rounded transition-all ${
                             customTargetType === "rectangular"
                               ? "bg-indigo-600 text-text-primary"
                               : "bg-surface-secondary text-text-disabled hover:text-text-primary border border-border-custom"
@@ -2534,7 +2694,7 @@ export default function DashboardPage() {
                         <button
                           type="button"
                           onClick={() => setCustomTargetType("circular")}
-                          className={`px-3 py-1 text-[9px] font-mono font-bold rounded transition-all ${
+                          className={`px-3 py-1 text-[11px] font-bold rounded transition-all ${
                             customTargetType === "circular"
                               ? "bg-indigo-600 text-text-primary"
                               : "bg-surface-secondary text-text-disabled hover:text-text-primary border border-border-custom"
@@ -2544,7 +2704,7 @@ export default function DashboardPage() {
                         </button>
                       </div>
 
-                      <p className="text-[9px] text-text-disabled mt-1">
+                      <p className="text-[11px] text-text-disabled mt-1">
                         {customTargetType === "circular" 
                           ? "Drag red crosshair to relocate target center. Drag outward from center to define ring boundaries."
                           : "Draw rectangular score zones by clicking and dragging directly on the image below."}
@@ -2564,7 +2724,7 @@ export default function DashboardPage() {
                         />
                       ) : (
                         <div className="absolute inset-0 bg-white pointer-events-none border border-gray-300 flex items-center justify-center">
-                          <span className="text-[10px] font-mono text-text-disabled">SOFT COPY PREVIEW SHEET</span>
+                          <span className="text-[11px] text-text-disabled">SOFT COPY PREVIEW SHEET</span>
                         </div>
                       )}
 
@@ -2782,7 +2942,7 @@ export default function DashboardPage() {
                     </div>
 
                     {/* Coordinate HUD */}
-                    <div className="w-full flex justify-between items-center text-[10px] text-text-disabled font-mono">
+                    <div className="w-full flex justify-between items-center text-[11px] text-text-disabled font-mono">
                       <span>HUD: {hoverMm ? `${hoverMm.x} mm, ${hoverMm.y} mm` : "hover to display position"}</span>
                       <span>SIZE: {customTargetWidth}x{customTargetHeight} mm</span>
                     </div>
@@ -2797,7 +2957,7 @@ export default function DashboardPage() {
                             setCustomTargetRegions([]);
                           }
                         }}
-                        className="flex-1 py-1 rounded bg-red-950/20 border border-red-500/20 hover:bg-red-900/20 text-error-val hover:text-error-val text-xs font-mono transition"
+                        className="flex-1 py-1 rounded bg-red-950/20 border border-red-500/20 hover:bg-red-900/20 text-error-val hover:text-error-val text-xs transition"
                       >
                         CLEAR ALL ZONES
                       </button>
@@ -2825,7 +2985,7 @@ export default function DashboardPage() {
                             ]);
                           }
                         }}
-                        className="flex-1 py-1 rounded bg-surface-secondary border border-border-custom hover:bg-surface-secondary text-text-secondary text-xs font-mono transition"
+                        className="flex-1 py-1 rounded bg-surface-secondary border border-border-custom hover:bg-surface-secondary text-text-secondary text-xs transition"
                       >
                         RESET TEMPLATE
                       </button>
@@ -2837,13 +2997,13 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     onClick={() => setShowCreateTargetModal(false)}
-                    className="px-4 py-2 border border-border-custom hover:bg-surface-secondary rounded text-xs font-mono text-text-disabled hover:text-text-primary transition"
+                    className="px-4 py-2 border border-border-custom hover:bg-surface-secondary rounded text-xs text-text-disabled hover:text-text-primary transition"
                   >
                     CANCEL
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded text-xs font-mono text-text-primary font-bold transition"
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded text-xs text-text-primary font-bold transition"
                   >
                     SAVE TARGET
                   </button>
@@ -2853,6 +3013,31 @@ export default function DashboardPage() {
           </div>
         );
       })()}
+
+      </ErrorBoundary>
+
+      {/* Stage 4-A: bottom role hotbar + a matching content spacer so the
+          bar can never cover the last row of dashboard content or primary
+          actions. The bar renders nothing when no role is recognized. */}
+      {hotbarRole ? <div aria-hidden="true" className="h-20 shrink-0" /> : null}
+      <RoleHotbar
+        role={hotbarRole}
+        hasActiveSession={Boolean(activeSession)}
+        aiVerifierEnabled={aiVerifierEnabled}
+        instructorTab={instructorTab}
+        sessionDetailsTab={sessionDetailsTab}
+        adminTab={adminTab}
+        reviewCount={reviewShots.length}
+        onNewSession={openCreateSession}
+        onEndSession={handleEndSession}
+        onInstructorTab={handleInstructorTabChange}
+        onShooterTab={setSessionDetailsTab}
+        onAdminTab={setAdminTab}
+        onManageTargets={openManageTargets}
+        onToggleAiVerifier={toggleAiVerifier}
+        onImportCsv={handleCsvUpload}
+        onScrollTo={scrollToHotbarSection}
+      />
 
       <ToastHost toasts={toasts} onDone={dismissToast} />
     </main>

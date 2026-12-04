@@ -34,15 +34,15 @@ export default function MobileActionButtons({
         className={`${beforeButtonBase} ${
           !isCameraActive
             ? "border-border-custom bg-surface-secondary text-text-disabled cursor-not-allowed opacity-75"
-            : "border-info-val/30 bg-info-val/10 text-text-primary hover:bg-info-val/15 active:scale-[0.98]"
+            : "border-blue-600 bg-blue-700 text-white hover:bg-blue-600 active:scale-[0.98] shadow-md"
         }`}
       >
         <div className="flex flex-col items-center gap-2">
-          <Camera className={`w-9 h-9 ${!isCameraActive ? "text-info-val/60" : "text-info-val"}`} />
-          <span className={`text-sm md:text-base font-extrabold font-mono uppercase tracking-wider ${!isCameraActive ? "text-info-val/60" : "text-text-primary"}`}>
+          <Camera className={`w-9 h-9 ${!isCameraActive ? "text-info-val/60" : "text-white"}`} />
+          <span className={`text-sm md:text-base font-bold uppercase tracking-wider ${!isCameraActive ? "text-info-val/60" : "text-white"}`}>
             {isCapturingBeforeFire ? "CAPTURING..." : "BEFORE FIRE"}
           </span>
-          <span className={`text-xs md:text-sm font-mono ${!isCameraActive ? "text-text-disabled" : "text-text-secondary"}`}>
+          <span className={`text-xs md:text-sm ${!isCameraActive ? "text-text-disabled" : "text-blue-100"}`}>
             Pristine baseline snapshot
           </span>
         </div>
@@ -55,15 +55,15 @@ export default function MobileActionButtons({
         className={`${fireButtonBase} ${
           !isCameraActive || !baselineUrl
             ? "border-border-custom bg-surface-secondary text-text-disabled cursor-not-allowed opacity-75"
-            : "border-error-val/30 bg-error-val/10 text-text-primary hover:bg-error-val/15 active:scale-[0.98]"
+            : "border-red-600 bg-red-700 text-white hover:bg-red-600 active:scale-[0.98] shadow-md"
         }`}
       >
         <div className="flex flex-col items-center gap-2">
-          <Flame className={`w-9 h-9 animate-pulse ${!isCameraActive || !baselineUrl ? "text-error-val/60" : "text-error-val"}`} />
-          <span className={`text-sm md:text-base font-extrabold font-mono uppercase tracking-wider ${!isCameraActive || !baselineUrl ? "text-error-val/60" : "text-text-primary"}`}>
+          <Flame className={`w-9 h-9 animate-pulse ${!isCameraActive || !baselineUrl ? "text-error-val/60" : "text-white"}`} />
+          <span className={`text-sm md:text-base font-bold uppercase tracking-wider ${!isCameraActive || !baselineUrl ? "text-error-val/60" : "text-white"}`}>
             {isDetecting ? "ANALYZING..." : "TRIGGER FIRED"}
           </span>
-          <span className={`text-xs md:text-sm font-mono ${!isCameraActive || !baselineUrl ? "text-text-disabled" : "text-text-secondary"}`}>
+          <span className={`text-xs md:text-sm ${!isCameraActive || !baselineUrl ? "text-text-disabled" : "text-red-100"}`}>
             Localize bullet impact
           </span>
         </div>

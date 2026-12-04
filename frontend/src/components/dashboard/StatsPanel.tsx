@@ -24,14 +24,8 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
     }
     
     // For instructor dashboard with no specific shooter selected, return all shots.
-    // If no shots are present in the global store, combine the mock shots of all three roster shooters.
     if (userRole === "instructor" && !targetShooter) {
-      if (shots.length > 0) return shots;
-      const normalized = activeSession.unit_number || "12";
-      const sA = getDeterministicMockShots(activeSession.id, `${normalized}-01`);
-      const sB = getDeterministicMockShots(activeSession.id, `${normalized}-02`);
-      const sC = getDeterministicMockShots(activeSession.id, `${normalized}-03`);
-      return [...sA, ...sB, ...sC];
+      return shots;
     }
     
     const actualShots = (() => {
@@ -51,10 +45,6 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
       return shots;
     })();
 
-    if (actualShots.length === 0 && (userRole === "shooter" || selectedShooter !== null)) {
-      const shooterId = typeof targetShooter === "object" ? targetShooter.id : (targetShooter || "shooter-01");
-      return getDeterministicMockShots(activeSession.id, shooterId);
-    }
     return actualShots;
   };
 
@@ -69,8 +59,8 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
   const [showSettings, setShowSettings] = useState<boolean>(false);
 
   useEffect(() => {
-    const savedAllocations = localStorage.getItem("pilss_point_allocations");
-    const savedMultiplier = localStorage.getItem("pilss_score_multiplier");
+    const savedAllocations = localStorage.getItem("taris_point_allocations") ?? localStorage.getItem("pilss_point_allocations");
+    const savedMultiplier = localStorage.getItem("taris_score_multiplier") ?? localStorage.getItem("pilss_score_multiplier");
     if (savedAllocations) {
       try {
         setPointAllocations(JSON.parse(savedAllocations));
@@ -84,7 +74,9 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
   }, []);
 
   const saveSettings = (allocs: typeof pointAllocations, mult: number) => {
+    localStorage.setItem("taris_point_allocations", JSON.stringify(allocs));
     localStorage.setItem("pilss_point_allocations", JSON.stringify(allocs));
+    localStorage.setItem("taris_score_multiplier", mult.toString());
     localStorage.setItem("pilss_score_multiplier", mult.toString());
   };
 
@@ -148,7 +140,7 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
         <div className="flex justify-between items-center mb-1">
           <div className="flex items-center gap-2">
             <BarChart2 className="w-5 h-5 text-neon" />
-            <h3 className="text-base font-bold font-mono tracking-wider uppercase">Statistical Metrics</h3>
+            <h3 className="text-base font-bold tracking-wider uppercase">Statistical Metrics</h3>
           </div>
           {userRole !== "shooter" && (
             <button
@@ -169,30 +161,30 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
         {showSettings ? (
           <div className="bg-background border border-divider-custom rounded-lg p-4 mb-1 space-y-3 max-h-[200px] overflow-y-auto scrollbar-thin">
             <div className="flex items-center gap-1.5 pb-2 border-b border-divider-custom">
-              <Sliders className="w-3.5 h-3.5 text-neon" />
-              <h4 className="text-xs font-mono font-bold text-text-primary uppercase">Point Allocations Settings</h4>
+              <Sliders className="w-3.5 h-3.5 text-primary" />
+              <h4 className="text-xs font-bold text-text-primary uppercase">Point Allocations Settings</h4>
             </div>
 
             {/* Score Multiplier */}
             <div className="flex justify-between items-center">
-              <label className="text-[10px] font-mono text-text-disabled uppercase">Multiplier</label>
+              <label className="text-[11px] font-mono text-text-secondary uppercase">Multiplier</label>
               <input
                 type="number"
                 step="0.1"
                 min="0.1"
                 value={scoreMultiplier}
                 onChange={(e) => handleMultiplierChange(parseFloat(e.target.value) || 1.0)}
-                className="w-20 bg-surface-secondary border border-border-custom rounded px-2 py-1 text-xs font-mono text-text-primary text-center focus:outline-none focus:border-neon"
+                className="w-20 bg-surface-secondary border border-border-custom rounded px-2 py-1 text-xs font-mono text-text-primary text-center focus:outline-none focus:border-primary"
               />
             </div>
 
             {/* Custom ring weights */}
             <div className="space-y-2 pt-1">
-              <p className="text-[9px] font-mono text-text-disabled uppercase tracking-wider">Configure Points Per Ring Application:</p>
+              <p className="text-[11px] font-mono text-text-secondary uppercase tracking-wider">Configure Points Per Ring Application:</p>
               <div className="grid grid-cols-2 gap-2">
                 {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((ring) => (
-                  <div key={ring} className="flex justify-between items-center gap-1 bg-alternate p-1.5 rounded border border-white/2">
-                    <span className="text-[10px] font-mono text-neon font-bold">Ring {ring}</span>
+                  <div key={ring} className="flex justify-between items-center gap-1 bg-alternate p-1.5 rounded border border-border-custom">
+                    <span className="text-[11px] font-mono text-primary font-bold">Ring {ring}</span>
                     <input
                       type="number"
                       min="0"
@@ -210,21 +202,21 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
         {/* Grouping Card */}
         <div className="bg-alternate border border-divider-custom p-4 rounded-lg flex flex-col gap-1.5 mb-1 font-mono">
           <div className="flex justify-between items-center">
-            <span className="text-xs text-text-disabled flex items-center gap-1.5">
-              <Crosshair className="w-3.5 h-3.5 text-neon" />
+            <span className="text-xs text-text-secondary flex items-center gap-1.5">
+              <Crosshair className="w-3.5 h-3.5 text-primary" />
               Grouping (Max Spread)
             </span>
-            <span className="text-sm font-bold text-neon">
+            <span className="text-sm font-bold text-primary">
               {groupingMm > 0 ? `${groupingInches.toFixed(2)}"` : "N/A"}
             </span>
           </div>
           <div className="flex justify-between items-center text-[11px]">
-            <span className="text-text-disabled">Max Bullet Distance:</span>
-            <span className="text-text-disabled font-bold">{groupingMm.toFixed(1)} mm</span>
+            <span className="text-text-secondary">Max Bullet Distance:</span>
+            <span className="text-text-primary font-bold">{groupingMm.toFixed(1)} mm</span>
           </div>
           <div className="mt-1 pt-1.5 border-t border-divider-custom flex justify-between items-center text-xs">
-            <span className="text-text-disabled font-bold">Grouping Category:</span>
-            <span className="px-2 py-0.5 bg-neon/10 border border-neon/30 text-neon rounded font-bold text-[10px]">
+            <span className="text-text-secondary font-bold">Grouping Category:</span>
+            <span className="px-2 py-0.5 bg-primary/10 border border-primary/30 text-primary rounded font-bold text-[11px]">
               {getGroupingBucket(groupingInches)}
             </span>
           </div>
@@ -232,14 +224,14 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
 
         {/* Shots List (Application Score and Allocated Points) */}
         <div className="space-y-1.5">
-          <div className="flex justify-between text-[10px] font-mono uppercase tracking-wider text-text-disabled px-2">
+          <div className="flex justify-between text-[11px] font-mono uppercase tracking-wider text-text-secondary px-2">
             <span>Shot Number & Application</span>
             <span>Allocated Points</span>
           </div>
           {validShots.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center p-4 border border-dashed border-divider-custom rounded-lg">
               <Target className="w-8 h-8 text-text-secondary mb-1.5" />
-              <p className="text-[10px] font-mono text-text-disabled">No shots recorded yet.</p>
+              <p className="text-[11px] font-mono text-text-disabled">No shots recorded yet.</p>
             </div>
           ) : (
             validShots.map((shot, idx) => (
@@ -248,7 +240,7 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
                 className="flex justify-between items-center bg-alternate border border-divider-custom px-3 py-2 rounded-lg font-mono text-xs hover:border-border-custom transition"
               >
                 <div className="flex items-center gap-2">
-                  <span className="text-text-disabled font-bold">#{shot.shot_number}</span>
+                  <span className="text-text-secondary font-bold">#{shot.shot_number}</span>
                   <span className="text-text-primary bg-surface-secondary px-1.5 py-0.5 rounded border border-divider-custom">
                     Application {shot.score ?? "Out"}
                   </span>
@@ -263,11 +255,11 @@ export default function StatsPanel({ noBorder, selectedShooter = null }: StatsPa
       </div>
 
       {/* Bottom Summary Panel */}
-      <div className="border-t border-divider-custom pt-4 mt-1 bg-white/1 rounded-lg p-3 border border-divider-custom">
+      <div className="border-t border-divider-custom pt-4 mt-1 bg-surface-secondary/40 rounded-lg p-3 border border-divider-custom">
         <div className="flex justify-between items-center font-mono">
           <div className="leading-tight">
-            <p className="text-[10px] text-text-disabled uppercase tracking-wider">Total Allocated Points</p>
-            <p className="text-[9px] text-text-secondary mt-0.5">Custom configurations applied</p>
+            <p className="text-[11px] text-text-secondary uppercase tracking-wider font-semibold">Total Allocated Points</p>
+            <p className="text-[11px] text-text-disabled mt-0.5">Custom configurations applied</p>
           </div>
           <span className="text-xl font-bold font-mono text-success-val">
             {totalAllocatedPoints.toFixed(1)} <span className="text-xs text-text-disabled">pts</span>

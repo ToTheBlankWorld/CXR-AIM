@@ -1,36 +1,24 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🎯 TARIS Dashboard Frontend Client
 
-## Getting Started
+This is the Next.js React client application for the **Target Alignment, Registration & Impact Scoring (TARIS)** platform. It displays live webcam video, highlights dynamic target rings, provides interactive calibration overlays, and renders tabular statistics of bullet impacts in real time.
 
-First, run the development server:
+## 🚀 Getting Started
+
+To launch both this frontend application and the backend API together, use the unified launcher script in the root directory:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# Run from the root directory of the project
+python start_platform.py
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+This will automatically verify your local packages, compile assets, and boot the frontend at **http://localhost:3000** and the backend at **http://localhost:8000**.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 📁 Key Directories
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+*   `src/app/`: The page routes and layouts (React 19 App Router).
+*   `src/components/`: Modular dashboard widgets (HTML5 Canvas Visualizers, calibration modals, statistics cards, and shot tables).
+*   `src/store/`: The Zustand state management store linking frontend controls to WebSocket connections.
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+For architectural details and database schemas, please refer to the main [Root README.md](../README.md).

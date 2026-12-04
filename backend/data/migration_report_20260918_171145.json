@@ -1,0 +1,96 @@
+{
+  "checksums": {
+    "shooter_session_records_match": true,
+    "source_shooter_session_records": "c29ed6ea4fca95b260be1bb766061db9029eb40784c75fcf7e6b848f6458c0ff",
+    "source_unit_shooters": "bc97a416086b9710b67b3901ec6c72c53adeb827dcc5e56e793928771038e752",
+    "target_shooter_session_records": "c29ed6ea4fca95b260be1bb766061db9029eb40784c75fcf7e6b848f6458c0ff",
+    "target_unit_shooters": "bc97a416086b9710b67b3901ec6c72c53adeb827dcc5e56e793928771038e752",
+    "unit_shooters_match": true
+  },
+  "mode": "live",
+  "source": "data\\target_analysis.db",
+  "source_counts": {
+    "shooter_session_records": 221,
+    "unit_shooters": 12,
+    "users": 1
+  },
+  "source_empty_operational": {
+    "account_requests": 0,
+    "audit_logs": 0,
+    "images": 0,
+    "lane_assignments": 0,
+    "lane_camera_mappings": 0,
+    "session_points": 0,
+    "sessions": 0
+  },
+  "source_sha256": "4f8a280b89c8553664aff0d47407dbe190abd590f7db9f23fcbe7c91b4cf2a66",
+  "source_validation": {
+    "nullable_avatar_shooters": [
+      "TEST4471"
+    ],
+    "shooter_session_records_checksum": "c29ed6ea4fca95b260be1bb766061db9029eb40784c75fcf7e6b848f6458c0ff",
+    "shooter_session_records_count": 221,
+    "ssr_status": {
+      "absent_with_score": 0,
+      "count": 221,
+      "present_missing_score": 0,
+      "score_null_consistency_ok": true,
+      "status_counts": {
+        "Absent": 6,
+        "Present": 215
+      }
+    },
+    "unit_shooter_ids": [
+      "4471",
+      "4472",
+      "4473",
+      "4474",
+      "4475",
+      "LIVE_TEST_01",
+      "P001",
+      "P002",
+      "P003",
+      "P004",
+      "P006",
+      "TEST4471"
+    ],
+    "unit_shooters_checksum": "bc97a416086b9710b67b3901ec6c72c53adeb827dcc5e56e793928771038e752",
+    "unit_shooters_count": 12,
+    "users": [
+      {
+        "created_at": "2026-09-15 16:36:51.033867",
+        "id": "c8c8be5f-5168-4333-a31c-4e45170ba745",
+        "is_active": 1,
+        "password_hash_prefix": "$argon2id$",
+        "role": "developer",
+        "username": "cxrjhaan"
+      }
+    ],
+    "users_count": 1
+  },
+  "target_url": "postgresql+asyncpg://postgres:***@localhost:5434/pilss_db",
+  "target_validation": {
+    "absent_with_score": 0,
+    "fk_integrity_ok": true,
+    "orphan_shooter_fks": 0,
+    "present_with_null_score": 0,
+    "shooter_session_records_checksum": "c29ed6ea4fca95b260be1bb766061db9029eb40784c75fcf7e6b848f6458c0ff",
+    "shooter_session_records_count": 221,
+    "shooter_session_records_match": true,
+    "status_counts": {
+      "Absent": 6,
+      "Present": 215
+    },
+    "unit_shooters_checksum": "bc97a416086b9710b67b3901ec6c72c53adeb827dcc5e56e793928771038e752",
+    "unit_shooters_count": 12,
+    "unit_shooters_match": true,
+    "users_count": 1
+  },
+  "timestamp": "2026-09-18T11:41:48.852150+00:00",
+  "uploads_manifest": {
+    "file_count": 520,
+    "root": "uploads",
+    "total_bytes": 610118382
+  },
+  "uploads_manifest_file": "data\\uploads_manifest.json"
+}

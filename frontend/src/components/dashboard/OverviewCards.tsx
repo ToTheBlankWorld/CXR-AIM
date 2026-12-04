@@ -145,35 +145,42 @@ export default function OverviewCards({
 
   const getShooterShots = () => {
     if (!activeSession) return [];
-    
+
     let targetShooter = null;
     if (userRole === "shooter") {
       targetShooter = selectedShooter || "shooter";
     } else if (userRole === "instructor") {
       targetShooter = selectedShooter;
     }
-    
+
+    // Instructor dashboard with no specific shooter selected aggregates
+    // the whole session exactly like ShotTable — the previous empty list
+    // made every card read 0 (Stage 4-M).
     if (userRole === "instructor" && !targetShooter) {
-      return [];
+      return shots;
     }
-    
+
+    // Shot attribution mirrors ShotTable: real shooter_id filtering when
+    // the server attributes shots, otherwise the legacy positional
+    // fallback (-01/-A → target 1, -02/-B → target 2, -03/-C → target 3),
+    // including the P001–P003 roster ids (Stage 4-M).
     const actualShots = (() => {
       if (targetShooter) {
-        const shooterId = typeof targetShooter === "object" ? targetShooter.id : "";
-        if (shooterId.endsWith("-01") || shooterId.endsWith("-A")) {
+        const shooterId = typeof targetShooter === "object" ? targetShooter.id : targetShooter;
+        if (shots.some(s => s.shooter_id)) {
+          return shots.filter(s => s.shooter_id === shooterId);
+        }
+        if (shooterId.endsWith("-01") || shooterId.endsWith("-A") || shooterId === "P001") {
           return shots.filter(s => s.shot_number % 3 === 1);
-        } else if (shooterId.endsWith("-02") || shooterId.endsWith("-B")) {
+        } else if (shooterId.endsWith("-02") || shooterId.endsWith("-B") || shooterId === "P002") {
           return shots.filter(s => s.shot_number % 3 === 2);
-        } else if (shooterId.endsWith("-03") || shooterId.endsWith("-C")) {
+        } else if (shooterId.endsWith("-03") || shooterId.endsWith("-C") || shooterId === "P003") {
           return shots.filter(s => s.shot_number % 3 === 0);
         }
       }
       return shots;
     })();
 
-    if (actualShots.length === 0 && (userRole === "shooter" || selectedShooter !== null)) {
-      return getMockShooterShots(activeSession.id, activeSession.bullet_caliber);
-    }
     return actualShots;
   };
 
@@ -218,8 +225,8 @@ export default function OverviewCards({
   const [scoreMultiplier, setScoreMultiplier] = useState<number>(1.0);
 
   useEffect(() => {
-    const savedAllocations = localStorage.getItem("pilss_point_allocations");
-    const savedMultiplier = localStorage.getItem("pilss_score_multiplier");
+    const savedAllocations = localStorage.getItem("taris_point_allocations") ?? localStorage.getItem("pilss_point_allocations");
+    const savedMultiplier = localStorage.getItem("taris_score_multiplier") ?? localStorage.getItem("pilss_score_multiplier");
     if (savedAllocations) {
       try {
         setPointAllocations(JSON.parse(savedAllocations));
@@ -320,31 +327,37 @@ export default function OverviewCards({
     : originalCards;
 
   return (
-    <div className={`grid grid-cols-1 md:grid-cols-2 ${cards.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-2"} gap-4`}>
+    <div className={`grid grid-cols-1 sm:grid-cols-2 ${cards.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-2"} gap-4`}>
       {cards.map((card, idx) => {
         const Icon = card.icon;
+        const borderLeftColorClass = 
+          card.title === "Shots" ? "border-l-emerald-600" :
+          card.title === "Missed Shots" ? "border-l-red-600" :
+          card.title === "Grouping" ? "border-l-blue-600" :
+          card.title === "Total Score" ? "border-l-amber-600" :
+          card.title === "Optical Sensor" ? (statistics.camera_status === "online" ? "border-l-emerald-600" : "border-l-red-600") :
+          "border-l-blue-600";
+
         return (
           <div
             key={idx}
-            className="glass-panel p-5 relative overflow-hidden group transition-all duration-300 hover:-translate-y-1 hover:border-border-custom cursor-pointer"
-            style={{
-              boxShadow: `0 8px 32px 0 rgba(0, 0, 0, 0.25), 0 0 10px ${card.glowColor}`
-            }}
+            className={`glass-panel p-3.5 relative overflow-hidden transition-all duration-150 border-l-4 ${borderLeftColorClass} flex flex-col justify-between min-h-[72px]`}
           >
-            {/* Hover reflection */}
-            <div className="absolute top-0 right-0 w-32 h-32 bg-alternate rounded-full blur-2xl -mr-8 -mt-8 transition-transform group-hover:scale-125 duration-500" />
-            
-            <div className="flex justify-between items-start">
-              <div>
-                <p className="text-xs text-text-disabled font-medium tracking-wide uppercase">{card.title}</p>
-                <h3 className="text-2xl font-bold font-mono tracking-tight mt-1.5">{card.value}</h3>
+            <div className="flex justify-between items-center gap-3 min-w-0">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] text-text-secondary font-mono font-semibold tracking-wider uppercase leading-tight truncate">
+                  {card.title}
+                </p>
+                <div className="text-base sm:text-lg font-bold font-mono tracking-tight mt-1 text-text-primary truncate">
+                  {card.value}
+                </div>
               </div>
-              <div className={`p-2.5 rounded-lg bg-alternate border border-divider-custom ${card.colorClass}`}>
-                <Icon className="w-5 h-5" />
+              <div className={`p-2 rounded bg-surface-secondary border border-border-custom shrink-0 ${card.colorClass}`}>
+                <Icon className="w-4 h-4" />
               </div>
             </div>
             
-            <p className="text-xs text-text-disabled mt-3 font-medium">{card.description}</p>
+            <p className="text-[11px] text-text-disabled mt-2 font-mono truncate">{card.description}</p>
           </div>
         );
       })}

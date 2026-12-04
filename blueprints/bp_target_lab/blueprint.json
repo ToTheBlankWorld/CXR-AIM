@@ -1,0 +1,2607 @@
+{
+    "blueprint_id": "bp_target_lab",
+    "target_type": "custom",
+    "name": "Authored Target Blueprint",
+    "format_version": "2.0.0",
+    "created_at": "2026-10-01T07:16:55.541871Z",
+    "roi_bounds": [
+        61,
+        3,
+        716,
+        1570
+    ],
+    "scale": {
+        "pixels_per_mm": 1.251904129328917,
+        "mm_per_pixel": 0.7987832107687429,
+        "tag_size_mm": 50.0,
+        "target_width_mm": 414.6,
+        "target_height_mm": 1138.3,
+        "calibration_source": "apriltag"
+    },
+    "april_tags": [
+        {
+            "tag_id": 0,
+            "corners": [
+                [
+                    86.36934661865234,
+                    177.23947143554688
+                ],
+                [
+                    147.39163208007812,
+                    178.42033386230472
+                ],
+                [
+                    143.76870727539062,
+                    112.12283325195312
+                ],
+                [
+                    81.8246536254883,
+                    110.56936645507807
+                ]
+            ],
+            "center": [
+                114.93504880276402,
+                144.8331436942512
+            ]
+        },
+        {
+            "tag_id": 1,
+            "corners": [
+                [
+                    673.1182250976564,
+                    175.27038574218753
+                ],
+                [
+                    733.6408081054689,
+                    176.12315368652347
+                ],
+                [
+                    734.4130859375001,
+                    110.56872558593749
+                ],
+                [
+                    673.6765747070314,
+                    109.02389526367188
+                ]
+            ],
+            "center": [
+                703.8697403640908,
+                142.80968572922288
+            ]
+        },
+        {
+            "tag_id": 2,
+            "corners": [
+                [
+                    105.29218292236327,
+                    1536.1871337890625
+                ],
+                [
+                    167.37855529785156,
+                    1536.2265625000002
+                ],
+                [
+                    167.7022857666016,
+                    1473.3011474609373
+                ],
+                [
+                    105.63570404052736,
+                    1473.2144775390623
+                ]
+            ],
+            "center": [
+                136.51385974998522,
+                1504.7273884490621
+            ]
+        },
+        {
+            "tag_id": 3,
+            "corners": [
+                [
+                    702.7105102539061,
+                    1533.283935546875
+                ],
+                [
+                    762.6156616210939,
+                    1532.9411621093745
+                ],
+                [
+                    761.1012573242188,
+                    1471.1666259765625
+                ],
+                [
+                    701.6153564453125,
+                    1471.8781738281255
+                ]
+            ],
+            "center": [
+                731.9182108158462,
+                1502.2121670103588
+            ]
+        }
+    ],
+    "silhouette": [
+        [
+            [
+                320,
+                26
+            ]
+        ],
+        [
+            [
+                289,
+                36
+            ]
+        ],
+        [
+            [
+                262,
+                50
+            ]
+        ],
+        [
+            [
+                245,
+                62
+            ]
+        ],
+        [
+            [
+                230,
+                75
+            ]
+        ],
+        [
+            [
+                207,
+                101
+            ]
+        ],
+        [
+            [
+                188,
+                130
+            ]
+        ],
+        [
+            [
+                170,
+                170
+            ]
+        ],
+        [
+            [
+                159,
+                205
+            ]
+        ],
+        [
+            [
+                154,
+                248
+            ]
+        ],
+        [
+            [
+                155,
+                295
+            ]
+        ],
+        [
+            [
+                180,
+                308
+            ]
+        ],
+        [
+            [
+                196,
+                320
+            ]
+        ],
+        [
+            [
+                217,
+                341
+            ]
+        ],
+        [
+            [
+                238,
+                372
+            ]
+        ],
+        [
+            [
+                236,
+                375
+            ]
+        ],
+        [
+            [
+                211,
+                382
+            ]
+        ],
+        [
+            [
+                182,
+                393
+            ]
+        ],
+        [
+            [
+                160,
+                405
+            ]
+        ],
+        [
+            [
+                133,
+                561
+            ]
+        ],
+        [
+            [
+                117,
+                711
+            ]
+        ],
+        [
+            [
+                182,
+                800
+            ]
+        ],
+        [
+            [
+                184,
+                805
+            ]
+        ],
+        [
+            [
+                189,
+                1111
+            ]
+        ],
+        [
+            [
+                218,
+                1145
+            ]
+        ],
+        [
+            [
+                220,
+                1298
+            ]
+        ],
+        [
+            [
+                191,
+                1335
+            ]
+        ],
+        [
+            [
+                192,
+                1448
+            ]
+        ],
+        [
+            [
+                219,
+                1449
+            ]
+        ],
+        [
+            [
+                482,
+                1449
+            ]
+        ],
+        [
+            [
+                615,
+                1447
+            ]
+        ],
+        [
+            [
+                614,
+                1348
+            ]
+        ],
+        [
+            [
+                595,
+                1326
+            ]
+        ],
+        [
+            [
+                587,
+                1310
+            ]
+        ],
+        [
+            [
+                582,
+                1284
+            ]
+        ],
+        [
+            [
+                583,
+                1256
+            ]
+        ],
+        [
+            [
+                571,
+                1188
+            ]
+        ],
+        [
+            [
+                569,
+                1136
+            ]
+        ],
+        [
+            [
+                573,
+                1092
+            ]
+        ],
+        [
+            [
+                582,
+                1036
+            ]
+        ],
+        [
+            [
+                587,
+                980
+            ]
+        ],
+        [
+            [
+                587,
+                917
+            ]
+        ],
+        [
+            [
+                573,
+                836
+            ]
+        ],
+        [
+            [
+                574,
+                803
+            ]
+        ],
+        [
+            [
+                579,
+                783
+            ]
+        ],
+        [
+            [
+                592,
+                757
+            ]
+        ],
+        [
+            [
+                617,
+                729
+            ]
+        ],
+        [
+            [
+                636,
+                716
+            ]
+        ],
+        [
+            [
+                634,
+                672
+            ]
+        ],
+        [
+            [
+                629,
+                616
+            ]
+        ],
+        [
+            [
+                622,
+                560
+            ]
+        ],
+        [
+            [
+                612,
+                504
+            ]
+        ],
+        [
+            [
+                599,
+                453
+            ]
+        ],
+        [
+            [
+                586,
+                415
+            ]
+        ],
+        [
+            [
+                576,
+                406
+            ]
+        ],
+        [
+            [
+                551,
+                394
+            ]
+        ],
+        [
+            [
+                489,
+                375
+            ]
+        ],
+        [
+            [
+                477,
+                369
+            ]
+        ],
+        [
+            [
+                475,
+                196
+            ]
+        ],
+        [
+            [
+                476,
+                193
+            ]
+        ],
+        [
+            [
+                506,
+                161
+            ]
+        ],
+        [
+            [
+                506,
+                154
+            ]
+        ],
+        [
+            [
+                502,
+                138
+            ]
+        ],
+        [
+            [
+                486,
+                103
+            ]
+        ],
+        [
+            [
+                469,
+                79
+            ]
+        ],
+        [
+            [
+                453,
+                62
+            ]
+        ],
+        [
+            [
+                433,
+                47
+            ]
+        ],
+        [
+            [
+                406,
+                33
+            ]
+        ],
+        [
+            [
+                386,
+                27
+            ]
+        ],
+        [
+            [
+                365,
+                24
+            ]
+        ],
+        [
+            [
+                336,
+                24
+            ]
+        ]
+    ],
+    "zones": [
+        {
+            "zone_id": "Zone 1",
+            "polygon": [
+                [
+                    [
+                        292,
+                        611
+                    ]
+                ],
+                [
+                    [
+                        474,
+                        614
+                    ]
+                ],
+                [
+                    [
+                        476,
+                        865
+                    ]
+                ],
+                [
+                    [
+                        294,
+                        863
+                    ]
+                ]
+            ],
+            "score": 5.0,
+            "name": "Bull"
+        },
+        {
+            "zone_id": "Zone 2",
+            "polygon": [
+                [
+                    [
+                        246,
+                        549
+                    ]
+                ],
+                [
+                    [
+                        517,
+                        553
+                    ]
+                ],
+                [
+                    [
+                        523,
+                        929
+                    ]
+                ],
+                [
+                    [
+                        250,
+                        925
+                    ]
+                ]
+            ],
+            "score": 4.0,
+            "name": "Inner"
+        },
+        {
+            "zone_id": "Zone 3",
+            "polygon": [
+                [
+                    [
+                        199,
+                        484
+                    ]
+                ],
+                [
+                    [
+                        562,
+                        491
+                    ]
+                ],
+                [
+                    [
+                        570,
+                        993
+                    ]
+                ],
+                [
+                    [
+                        204,
+                        988
+                    ]
+                ]
+            ],
+            "score": 3.0,
+            "name": "Mech"
+        },
+        {
+            "zone_id": "Outer Silhouette",
+            "polygon": [
+                [
+                    [
+                        320,
+                        26
+                    ]
+                ],
+                [
+                    [
+                        289,
+                        36
+                    ]
+                ],
+                [
+                    [
+                        262,
+                        50
+                    ]
+                ],
+                [
+                    [
+                        245,
+                        62
+                    ]
+                ],
+                [
+                    [
+                        230,
+                        75
+                    ]
+                ],
+                [
+                    [
+                        207,
+                        101
+                    ]
+                ],
+                [
+                    [
+                        188,
+                        130
+                    ]
+                ],
+                [
+                    [
+                        170,
+                        170
+                    ]
+                ],
+                [
+                    [
+                        159,
+                        205
+                    ]
+                ],
+                [
+                    [
+                        154,
+                        248
+                    ]
+                ],
+                [
+                    [
+                        155,
+                        295
+                    ]
+                ],
+                [
+                    [
+                        180,
+                        308
+                    ]
+                ],
+                [
+                    [
+                        196,
+                        320
+                    ]
+                ],
+                [
+                    [
+                        217,
+                        341
+                    ]
+                ],
+                [
+                    [
+                        238,
+                        372
+                    ]
+                ],
+                [
+                    [
+                        236,
+                        375
+                    ]
+                ],
+                [
+                    [
+                        211,
+                        382
+                    ]
+                ],
+                [
+                    [
+                        182,
+                        393
+                    ]
+                ],
+                [
+                    [
+                        160,
+                        405
+                    ]
+                ],
+                [
+                    [
+                        133,
+                        561
+                    ]
+                ],
+                [
+                    [
+                        117,
+                        711
+                    ]
+                ],
+                [
+                    [
+                        182,
+                        800
+                    ]
+                ],
+                [
+                    [
+                        184,
+                        805
+                    ]
+                ],
+                [
+                    [
+                        189,
+                        1111
+                    ]
+                ],
+                [
+                    [
+                        218,
+                        1145
+                    ]
+                ],
+                [
+                    [
+                        220,
+                        1298
+                    ]
+                ],
+                [
+                    [
+                        191,
+                        1335
+                    ]
+                ],
+                [
+                    [
+                        192,
+                        1448
+                    ]
+                ],
+                [
+                    [
+                        219,
+                        1449
+                    ]
+                ],
+                [
+                    [
+                        482,
+                        1449
+                    ]
+                ],
+                [
+                    [
+                        615,
+                        1447
+                    ]
+                ],
+                [
+                    [
+                        614,
+                        1348
+                    ]
+                ],
+                [
+                    [
+                        595,
+                        1326
+                    ]
+                ],
+                [
+                    [
+                        587,
+                        1310
+                    ]
+                ],
+                [
+                    [
+                        582,
+                        1284
+                    ]
+                ],
+                [
+                    [
+                        583,
+                        1256
+                    ]
+                ],
+                [
+                    [
+                        571,
+                        1188
+                    ]
+                ],
+                [
+                    [
+                        569,
+                        1136
+                    ]
+                ],
+                [
+                    [
+                        573,
+                        1092
+                    ]
+                ],
+                [
+                    [
+                        582,
+                        1036
+                    ]
+                ],
+                [
+                    [
+                        587,
+                        980
+                    ]
+                ],
+                [
+                    [
+                        587,
+                        917
+                    ]
+                ],
+                [
+                    [
+                        573,
+                        836
+                    ]
+                ],
+                [
+                    [
+                        574,
+                        803
+                    ]
+                ],
+                [
+                    [
+                        579,
+                        783
+                    ]
+                ],
+                [
+                    [
+                        592,
+                        757
+                    ]
+                ],
+                [
+                    [
+                        617,
+                        729
+                    ]
+                ],
+                [
+                    [
+                        636,
+                        716
+                    ]
+                ],
+                [
+                    [
+                        634,
+                        672
+                    ]
+                ],
+                [
+                    [
+                        629,
+                        616
+                    ]
+                ],
+                [
+                    [
+                        622,
+                        560
+                    ]
+                ],
+                [
+                    [
+                        612,
+                        504
+                    ]
+                ],
+                [
+                    [
+                        599,
+                        453
+                    ]
+                ],
+                [
+                    [
+                        586,
+                        415
+                    ]
+                ],
+                [
+                    [
+                        576,
+                        406
+                    ]
+                ],
+                [
+                    [
+                        551,
+                        394
+                    ]
+                ],
+                [
+                    [
+                        489,
+                        375
+                    ]
+                ],
+                [
+                    [
+                        477,
+                        369
+                    ]
+                ],
+                [
+                    [
+                        475,
+                        196
+                    ]
+                ],
+                [
+                    [
+                        476,
+                        193
+                    ]
+                ],
+                [
+                    [
+                        506,
+                        161
+                    ]
+                ],
+                [
+                    [
+                        506,
+                        154
+                    ]
+                ],
+                [
+                    [
+                        502,
+                        138
+                    ]
+                ],
+                [
+                    [
+                        486,
+                        103
+                    ]
+                ],
+                [
+                    [
+                        469,
+                        79
+                    ]
+                ],
+                [
+                    [
+                        453,
+                        62
+                    ]
+                ],
+                [
+                    [
+                        433,
+                        47
+                    ]
+                ],
+                [
+                    [
+                        406,
+                        33
+                    ]
+                ],
+                [
+                    [
+                        386,
+                        27
+                    ]
+                ],
+                [
+                    [
+                        365,
+                        24
+                    ]
+                ],
+                [
+                    [
+                        336,
+                        24
+                    ]
+                ]
+            ],
+            "score": 2.0,
+            "name": "Outer Target Area"
+        }
+    ],
+    "feature_regions": [],
+    "visual_anchors": [
+        {
+            "anchor_id": "anchor_custom_01",
+            "x": 325.3406066894531,
+            "y": 202.92979431152344,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 112862.10911937588,
+            "harris_score": 54830176725.45991,
+            "autocorr_peak_ratio": 1.0463143261892964,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_custom_02",
+            "x": 379.1531887606863,
+            "y": 205.3256564830845,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 88606.05433367402,
+            "harris_score": 36118995773.7877,
+            "autocorr_peak_ratio": 1.034905608410503,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_custom_03",
+            "x": 412.4765669633366,
+            "y": 1141.1376473505668,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 46585.72897115417,
+            "harris_score": 9804127319.407677,
+            "autocorr_peak_ratio": 1.0437071063488825,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 1_c0",
+            "x": 291.2555236816406,
+            "y": 610.5914306640625,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 455702.4403068691,
+            "harris_score": 214876507256.76718,
+            "autocorr_peak_ratio": 2.3184508906753996,
+            "associated_zone_id": "Zone 1",
+            "associated_corner_idx": 0
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 1_c1",
+            "x": 472.6563415527344,
+            "y": 613.548095703125,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 444084.36066171015,
+            "harris_score": 218410273921.14127,
+            "autocorr_peak_ratio": 2.17303267110032,
+            "associated_zone_id": "Zone 1",
+            "associated_corner_idx": 1
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 1_c2",
+            "x": 471.3499450683594,
+            "y": 864.2554321289062,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 391304.70214949374,
+            "harris_score": 281555855220.7025,
+            "autocorr_peak_ratio": 1.2604503830173683,
+            "associated_zone_id": "Zone 1",
+            "associated_corner_idx": 2
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 1_c3",
+            "x": 293.6613464355469,
+            "y": 862.305419921875,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 412020.7023686637,
+            "harris_score": 194621405159.9436,
+            "autocorr_peak_ratio": 2.2047149436998064,
+            "associated_zone_id": "Zone 1",
+            "associated_corner_idx": 3
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 2_c0",
+            "x": 245.63536071777344,
+            "y": 547.87744140625,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 485089.5769203209,
+            "harris_score": 257124324244.41815,
+            "autocorr_peak_ratio": 2.089853838548195,
+            "associated_zone_id": "Zone 2",
+            "associated_corner_idx": 0
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 2_c1",
+            "x": 516.3634033203125,
+            "y": 552.9380493164062,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 156237.5296784324,
+            "harris_score": 30898003327.04665,
+            "autocorr_peak_ratio": 2.0651790273719173,
+            "associated_zone_id": "Zone 2",
+            "associated_corner_idx": 1
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 2_c2",
+            "x": 522.3467407226562,
+            "y": 928.3970336914062,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 183523.67993698,
+            "harris_score": 33510446823.42639,
+            "autocorr_peak_ratio": 2.090140883673328,
+            "associated_zone_id": "Zone 2",
+            "associated_corner_idx": 2
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 2_c3",
+            "x": 249.48452758789062,
+            "y": 924.7611694335938,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 327949.89805147756,
+            "harris_score": 127392718278.01457,
+            "autocorr_peak_ratio": 1.8258898200634162,
+            "associated_zone_id": "Zone 2",
+            "associated_corner_idx": 3
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 3_c0",
+            "x": 198.40330505371094,
+            "y": 484.259765625,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 547901.6617203134,
+            "harris_score": 339819268172.55786,
+            "autocorr_peak_ratio": 1.3177316708099371,
+            "associated_zone_id": "Zone 3",
+            "associated_corner_idx": 0
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 3_c1",
+            "x": 562.2759399414062,
+            "y": 489.9185485839844,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 160721.27786898997,
+            "harris_score": 29224885934.511097,
+            "autocorr_peak_ratio": 2.0707517273836205,
+            "associated_zone_id": "Zone 3",
+            "associated_corner_idx": 1
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 3_c2",
+            "x": 569.969482421875,
+            "y": 992.345458984375,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 173997.97950581822,
+            "harris_score": 87650384878.51505,
+            "autocorr_peak_ratio": 1.31573490302452,
+            "associated_zone_id": "Zone 3",
+            "associated_corner_idx": 2
+        },
+        {
+            "anchor_id": "anchor_zone_Zone 3_c3",
+            "x": 204.0,
+            "y": 988.0,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 733293.574841223,
+            "harris_score": 1124520293842.8499,
+            "autocorr_peak_ratio": 1.5362349734401515,
+            "associated_zone_id": "Zone 3",
+            "associated_corner_idx": 3
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c2",
+            "x": 237.3531793452044,
+            "y": 69.64682065479566,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 10147.07666834729,
+            "harris_score": -22638044898.529774,
+            "autocorr_peak_ratio": 1.0173826042488412,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 2
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c3",
+            "x": 349.2636288807716,
+            "y": 25.252596930900268,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 3239.79655446182,
+            "harris_score": -49087163122.455025,
+            "autocorr_peak_ratio": 1.0243275422359481,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 3
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c6",
+            "x": 195.7662353515625,
+            "y": 117.75090026855469,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 10582.279588218895,
+            "harris_score": -37577737280.80689,
+            "autocorr_peak_ratio": 1.01754859039766,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 6
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c8",
+            "x": 160.02343984803426,
+            "y": 198.28032214833777,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 13284.188202505116,
+            "harris_score": -73854879987.20363,
+            "autocorr_peak_ratio": 1.0210605869358267,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 8
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c9",
+            "x": 155.01260610779988,
+            "y": 239.6161349367728,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 2548.7475934179965,
+            "harris_score": -93570539979.57188,
+            "autocorr_peak_ratio": 1.018661539564719,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 9
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c10",
+            "x": 155.8474939370116,
+            "y": 295.1612592680665,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 314263.6665416915,
+            "harris_score": 252744111022.41434,
+            "autocorr_peak_ratio": 1.4054078143253752,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 10
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c11",
+            "x": 186.94967195773046,
+            "y": 311.7289892219753,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 14227.203903503483,
+            "harris_score": -40741192111.018135,
+            "autocorr_peak_ratio": 1.0282752753758915,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 11
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c12",
+            "x": 209.4658203125,
+            "y": 332.85845947265625,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 13590.58461715479,
+            "harris_score": -45635097666.77298,
+            "autocorr_peak_ratio": 1.0294801722842986,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 12
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c14",
+            "x": 238.3979949951172,
+            "y": 372.906005859375,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 667692.7351298966,
+            "harris_score": 417422777588.7325,
+            "autocorr_peak_ratio": 1.3955482940251056,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 14
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c17",
+            "x": 191.30255725801243,
+            "y": 389.1546273580331,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 40735.257504550274,
+            "harris_score": -21273909997.52101,
+            "autocorr_peak_ratio": 1.0281401088673414,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 17
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c18",
+            "x": 159.85772981383806,
+            "y": 404.16571128377603,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 229518.93286891968,
+            "harris_score": 179966546338.87296,
+            "autocorr_peak_ratio": 1.1742588308348545,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 18
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c19",
+            "x": 130.65426221340002,
+            "y": 574.3127650382132,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 8531.362868288648,
+            "harris_score": -58073808160.598724,
+            "autocorr_peak_ratio": 1.009104559798314,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 19
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c20",
+            "x": 115.9139265581282,
+            "y": 711.6640765629522,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 86293.00516486494,
+            "harris_score": 36838012815.25131,
+            "autocorr_peak_ratio": 1.088919373882991,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 20
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c21",
+            "x": 184.86730469126877,
+            "y": 803.3048421924749,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 89739.15413594444,
+            "harris_score": 40123096572.4012,
+            "autocorr_peak_ratio": 1.101563836762383,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 21
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c23",
+            "x": 188.15177022886445,
+            "y": 1111.5023520691266,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 97418.80951114092,
+            "harris_score": 45662091899.79123,
+            "autocorr_peak_ratio": 1.0993671037452506,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 23
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c24",
+            "x": 217.2084001097935,
+            "y": 1143.320453831665,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 129893.60753315559,
+            "harris_score": 82567572237.45605,
+            "autocorr_peak_ratio": 1.1582422889892252,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 24
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c25",
+            "x": 218.86329923572498,
+            "y": 1298.7625575543202,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 135379.13398277713,
+            "harris_score": 92682870835.49544,
+            "autocorr_peak_ratio": 1.134911636391359,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 25
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c26",
+            "x": 189.75356217133714,
+            "y": 1335.5164682676566,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 89737.92650612193,
+            "harris_score": 40137495490.718025,
+            "autocorr_peak_ratio": 1.0809422483902047,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 26
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c27",
+            "x": 193.27545449938356,
+            "y": 1447.0246918767173,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 400296.3935702308,
+            "harris_score": 199015846272.9155,
+            "autocorr_peak_ratio": 1.172058763840081,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 27
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c29",
+            "x": 417.12408646755875,
+            "y": 1447.362103984202,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 132414.18154954794,
+            "harris_score": 88434151060.99072,
+            "autocorr_peak_ratio": 1.0523275477075775,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 29
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c30",
+            "x": 614.651611328125,
+            "y": 1446.5433349609375,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 281660.1500767091,
+            "harris_score": 100019287264.89462,
+            "autocorr_peak_ratio": 1.307241410181859,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 30
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c31",
+            "x": 584.8740588359016,
+            "y": 1295.8937941444533,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 20837.007911400637,
+            "harris_score": -36876138322.15202,
+            "autocorr_peak_ratio": 1.119275827122312,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 31
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c34",
+            "x": 581.6394495848224,
+            "y": 1256.4885636338463,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 5356.180513457977,
+            "harris_score": -33832347320.957363,
+            "autocorr_peak_ratio": 1.0290523682589796,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 34
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c37",
+            "x": 569.0,
+            "y": 1125.0,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 3027.7506122023333,
+            "harris_score": -101345015144.24547,
+            "autocorr_peak_ratio": 1.0238620810783117,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 37
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c39",
+            "x": 581.9887953592773,
+            "y": 1047.6392153092897,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 3070.7576745366096,
+            "harris_score": -38533717856.75609,
+            "autocorr_peak_ratio": 1.012769349745495,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 39
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c40",
+            "x": 586.0,
+            "y": 981.0,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 2026.0354116822127,
+            "harris_score": -60673119312.277695,
+            "autocorr_peak_ratio": 1.0158715395902027,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 40
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c41",
+            "x": 585.0,
+            "y": 911.0,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 9844.343165471335,
+            "harris_score": -40243040609.46178,
+            "autocorr_peak_ratio": 1.0774485227450648,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 41
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c43",
+            "x": 578.0469970703125,
+            "y": 786.7589721679688,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 22117.747399267217,
+            "harris_score": -18689089933.552452,
+            "autocorr_peak_ratio": 1.1642135480319862,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 43
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c45",
+            "x": 606.5381469726562,
+            "y": 740.0094604492188,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 18862.53397984337,
+            "harris_score": -16760726417.211887,
+            "autocorr_peak_ratio": 1.0466178434285605,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 45
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c47",
+            "x": 635.9483642578125,
+            "y": 715.5977172851562,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 252563.55772746674,
+            "harris_score": 185353613506.45758,
+            "autocorr_peak_ratio": 1.4945989965995348,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 47
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c49",
+            "x": 630.9061562469849,
+            "y": 639.8750750024119,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 7639.0630491250195,
+            "harris_score": -71025819782.35736,
+            "autocorr_peak_ratio": 1.0321619161088396,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 49
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c50",
+            "x": 621.4961064597412,
+            "y": 555.6941047108885,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 4516.0674195511965,
+            "harris_score": -62356167219.9204,
+            "autocorr_peak_ratio": 1.0129039292583528,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 50
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c52",
+            "x": 600.7563923612361,
+            "y": 455.6026906805006,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 12982.35144252819,
+            "harris_score": -28166217006.074333,
+            "autocorr_peak_ratio": 1.0300408020327219,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 52
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c53",
+            "x": 585.4558801305701,
+            "y": 414.6418482293413,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 90007.35948567581,
+            "harris_score": 41245758987.59194,
+            "autocorr_peak_ratio": 1.370159667239322,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 53
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c55",
+            "x": 547.8415398236203,
+            "y": 393.40194438023195,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 16398.116147228866,
+            "harris_score": -26983233633.283134,
+            "autocorr_peak_ratio": 1.0202358254752104,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 55
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c56",
+            "x": 477.8514878247329,
+            "y": 370.12435922326404,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 536203.5736451673,
+            "harris_score": 471940188824.26416,
+            "autocorr_peak_ratio": 1.309927289313826,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 56
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c58",
+            "x": 475.9104462792835,
+            "y": 193.25312280662925,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 1,
+            "shi_tomasi_score": 365893.76814851427,
+            "harris_score": 353522748315.58105,
+            "autocorr_peak_ratio": 1.4365936633822753,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 58
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c60",
+            "x": 505.03704786324727,
+            "y": 159.7552567089777,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 227104.78327349754,
+            "harris_score": 162235531536.14496,
+            "autocorr_peak_ratio": 1.4224307066762156,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 60
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c63",
+            "x": 482.7946648236202,
+            "y": 99.35024745627916,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 24812.4501782211,
+            "harris_score": -24305497196.459602,
+            "autocorr_peak_ratio": 1.0518388039699147,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 63
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c64",
+            "x": 455.99041748046875,
+            "y": 65.98236846923828,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 24132.305984521052,
+            "harris_score": -46653952063.93173,
+            "autocorr_peak_ratio": 1.044942669030863,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 64
+        },
+        {
+            "anchor_id": "anchor_zone_Outer Silhouette_c67",
+            "x": 421.0,
+            "y": 40.0,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 19191.044844947988,
+            "harris_score": -23956871978.46502,
+            "autocorr_peak_ratio": 1.048978807862219,
+            "associated_zone_id": "Outer Silhouette",
+            "associated_corner_idx": 67
+        },
+        {
+            "anchor_id": "anchor_outer_01",
+            "x": 46.0,
+            "y": 1530.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 713673.6513052284,
+            "harris_score": 499065910548.7072,
+            "autocorr_peak_ratio": 1.1555365826931543,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_02",
+            "x": 70.0,
+            "y": 119.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 847148.6580555637,
+            "harris_score": 1232686646193.7668,
+            "autocorr_peak_ratio": 1.444314958707518,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_03",
+            "x": 50.0,
+            "y": 122.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1027185.2978546908,
+            "harris_score": 1101361587223.1174,
+            "autocorr_peak_ratio": 1.4079807824888622,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_04",
+            "x": 650.0,
+            "y": 1478.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 956737.4732387632,
+            "harris_score": 1404234901803.3833,
+            "autocorr_peak_ratio": 1.3547792195354436,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_05",
+            "x": 666.0,
+            "y": 1512.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1352402.190583421,
+            "harris_score": 1679399001897.8743,
+            "autocorr_peak_ratio": 1.632464778933623,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_06",
+            "x": 85.0,
+            "y": 1491.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 982895.4581964302,
+            "harris_score": 966598560922.0698,
+            "autocorr_peak_ratio": 1.5082313834664656,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_07",
+            "x": 35.0,
+            "y": 138.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 900370.9868754994,
+            "harris_score": 1200103866429.285,
+            "autocorr_peak_ratio": 1.3924608226559596,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_08",
+            "x": 62.0,
+            "y": 1496.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1205685.4096871596,
+            "harris_score": 1542838268670.454,
+            "autocorr_peak_ratio": 1.5378459031696616,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_09",
+            "x": 44.0,
+            "y": 155.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1105003.0600181716,
+            "harris_score": 1385620773492.5435,
+            "autocorr_peak_ratio": 1.4805866673020656,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_10",
+            "x": 60.0,
+            "y": 164.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1027045.0709697955,
+            "harris_score": 1027502289972.708,
+            "autocorr_peak_ratio": 1.3909879369394862,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_11",
+            "x": 73.0,
+            "y": 1512.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1260958.0945771507,
+            "harris_score": 1543641224486.0603,
+            "autocorr_peak_ratio": 1.4605507085412257,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_12",
+            "x": 47.0,
+            "y": 1472.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 937115.0715661395,
+            "harris_score": 806358019030.988,
+            "autocorr_peak_ratio": 1.404592775896537,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_13",
+            "x": 104.0,
+            "y": 1472.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 958662.8897268086,
+            "harris_score": 825215407697.2983,
+            "autocorr_peak_ratio": 1.4763565991067176,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_14",
+            "x": 683.0,
+            "y": 1503.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1222681.4282894218,
+            "harris_score": 1436725810092.8716,
+            "autocorr_peak_ratio": 1.3951634678608853,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_15",
+            "x": 632.0,
+            "y": 150.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 945112.8714035826,
+            "harris_score": 1187259367555.8284,
+            "autocorr_peak_ratio": 1.4525491706282183,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_16",
+            "x": 668.0,
+            "y": 1478.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 564801.7114824523,
+            "harris_score": 883254566890.8362,
+            "autocorr_peak_ratio": 1.167765114139792,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_18",
+            "x": 662.0,
+            "y": 162.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 836632.0466118967,
+            "harris_score": 1149066782698.651,
+            "autocorr_peak_ratio": 1.3977928870362606,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_19",
+            "x": 103.0,
+            "y": 1530.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 722828.8776355791,
+            "harris_score": 556094142925.793,
+            "autocorr_peak_ratio": 1.2048424030124048,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_20",
+            "x": 645.0,
+            "y": 117.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1048495.5763214543,
+            "harris_score": 991213522416.9087,
+            "autocorr_peak_ratio": 1.4566578879349004,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_21",
+            "x": 663.0,
+            "y": 129.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 864108.0817335799,
+            "harris_score": 839528098717.8585,
+            "autocorr_peak_ratio": 1.2684834646383694,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_22",
+            "x": 622.0,
+            "y": 116.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 1131786.1496655843,
+            "harris_score": 1162345154274.3865,
+            "autocorr_peak_ratio": 1.4889346608645968,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_23",
+            "x": 96.0,
+            "y": 1507.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 890907.7363954898,
+            "harris_score": 1101140557944.7417,
+            "autocorr_peak_ratio": 1.3162018779935716,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_24",
+            "x": 644.0,
+            "y": 1527.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 736477.6345930292,
+            "harris_score": 539956817397.465,
+            "autocorr_peak_ratio": 1.3017858841578336,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_outer_25",
+            "x": 614.0,
+            "y": 170.0,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 600911.8512585558,
+            "harris_score": 360737690939.08795,
+            "autocorr_peak_ratio": 1.2133581512759044,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_custom_04",
+            "x": 613.5132460312647,
+            "y": 1347.6396139648607,
+            "patch_size": 31,
+            "category": "rigid_outer",
+            "priority": 1,
+            "shi_tomasi_score": 112101.443499805,
+            "harris_score": 55954858224.50304,
+            "autocorr_peak_ratio": 1.1639629984277649,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_custom_05",
+            "x": 398.70587158203125,
+            "y": 989.4287109375,
+            "patch_size": 31,
+            "category": "silhouette",
+            "priority": 5,
+            "shi_tomasi_score": 262743.0429606234,
+            "harris_score": 152334778332.98724,
+            "autocorr_peak_ratio": 1.2159133372314725,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_custom_06",
+            "x": 333.1407165527344,
+            "y": 393.6822509765625,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 174889.70936682163,
+            "harris_score": 56907333182.9308,
+            "autocorr_peak_ratio": 1.109053960131686,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        },
+        {
+            "anchor_id": "anchor_custom_07",
+            "x": 382.0835266113281,
+            "y": 486.9733581542969,
+            "patch_size": 31,
+            "category": "deformable_zone",
+            "priority": 1,
+            "shi_tomasi_score": 349577.4166840157,
+            "harris_score": 293207185287.40796,
+            "autocorr_peak_ratio": 1.1795671535731382,
+            "associated_zone_id": null,
+            "associated_corner_idx": null
+        }
+    ],
+    "tps_config": {
+        "regularization_lambda": 0.1,
+        "control_points": [
+            [
+                325.3406066894531,
+                202.92979431152344
+            ],
+            [
+                379.1531887606863,
+                205.3256564830845
+            ],
+            [
+                412.4765669633366,
+                1141.1376473505668
+            ],
+            [
+                291.2555236816406,
+                610.5914306640625
+            ],
+            [
+                472.6563415527344,
+                613.548095703125
+            ],
+            [
+                471.3499450683594,
+                864.2554321289062
+            ],
+            [
+                293.6613464355469,
+                862.305419921875
+            ],
+            [
+                245.63536071777344,
+                547.87744140625
+            ],
+            [
+                516.3634033203125,
+                552.9380493164062
+            ],
+            [
+                522.3467407226562,
+                928.3970336914062
+            ],
+            [
+                249.48452758789062,
+                924.7611694335938
+            ],
+            [
+                198.40330505371094,
+                484.259765625
+            ],
+            [
+                562.2759399414062,
+                489.9185485839844
+            ],
+            [
+                569.969482421875,
+                992.345458984375
+            ],
+            [
+                204.0,
+                988.0
+            ],
+            [
+                237.3531793452044,
+                69.64682065479566
+            ],
+            [
+                349.2636288807716,
+                25.252596930900268
+            ],
+            [
+                195.7662353515625,
+                117.75090026855469
+            ],
+            [
+                160.02343984803426,
+                198.28032214833777
+            ],
+            [
+                155.01260610779988,
+                239.6161349367728
+            ],
+            [
+                155.8474939370116,
+                295.1612592680665
+            ],
+            [
+                186.94967195773046,
+                311.7289892219753
+            ],
+            [
+                209.4658203125,
+                332.85845947265625
+            ],
+            [
+                238.3979949951172,
+                372.906005859375
+            ],
+            [
+                191.30255725801243,
+                389.1546273580331
+            ],
+            [
+                159.85772981383806,
+                404.16571128377603
+            ],
+            [
+                130.65426221340002,
+                574.3127650382132
+            ],
+            [
+                115.9139265581282,
+                711.6640765629522
+            ],
+            [
+                184.86730469126877,
+                803.3048421924749
+            ],
+            [
+                188.15177022886445,
+                1111.5023520691266
+            ],
+            [
+                217.2084001097935,
+                1143.320453831665
+            ],
+            [
+                218.86329923572498,
+                1298.7625575543202
+            ],
+            [
+                189.75356217133714,
+                1335.5164682676566
+            ],
+            [
+                193.27545449938356,
+                1447.0246918767173
+            ],
+            [
+                417.12408646755875,
+                1447.362103984202
+            ],
+            [
+                614.651611328125,
+                1446.5433349609375
+            ],
+            [
+                584.8740588359016,
+                1295.8937941444533
+            ],
+            [
+                581.6394495848224,
+                1256.4885636338463
+            ],
+            [
+                569.0,
+                1125.0
+            ],
+            [
+                581.9887953592773,
+                1047.6392153092897
+            ],
+            [
+                586.0,
+                981.0
+            ],
+            [
+                585.0,
+                911.0
+            ],
+            [
+                578.0469970703125,
+                786.7589721679688
+            ],
+            [
+                606.5381469726562,
+                740.0094604492188
+            ],
+            [
+                635.9483642578125,
+                715.5977172851562
+            ],
+            [
+                630.9061562469849,
+                639.8750750024119
+            ],
+            [
+                621.4961064597412,
+                555.6941047108885
+            ],
+            [
+                600.7563923612361,
+                455.6026906805006
+            ],
+            [
+                585.4558801305701,
+                414.6418482293413
+            ],
+            [
+                547.8415398236203,
+                393.40194438023195
+            ],
+            [
+                477.8514878247329,
+                370.12435922326404
+            ],
+            [
+                475.9104462792835,
+                193.25312280662925
+            ],
+            [
+                505.03704786324727,
+                159.7552567089777
+            ],
+            [
+                482.7946648236202,
+                99.35024745627916
+            ],
+            [
+                455.99041748046875,
+                65.98236846923828
+            ],
+            [
+                421.0,
+                40.0
+            ],
+            [
+                46.0,
+                1530.0
+            ],
+            [
+                70.0,
+                119.0
+            ],
+            [
+                50.0,
+                122.0
+            ],
+            [
+                650.0,
+                1478.0
+            ],
+            [
+                666.0,
+                1512.0
+            ],
+            [
+                85.0,
+                1491.0
+            ],
+            [
+                35.0,
+                138.0
+            ],
+            [
+                62.0,
+                1496.0
+            ],
+            [
+                44.0,
+                155.0
+            ],
+            [
+                60.0,
+                164.0
+            ],
+            [
+                73.0,
+                1512.0
+            ],
+            [
+                47.0,
+                1472.0
+            ],
+            [
+                104.0,
+                1472.0
+            ],
+            [
+                683.0,
+                1503.0
+            ],
+            [
+                632.0,
+                150.0
+            ],
+            [
+                668.0,
+                1478.0
+            ],
+            [
+                662.0,
+                162.0
+            ],
+            [
+                103.0,
+                1530.0
+            ],
+            [
+                645.0,
+                117.0
+            ],
+            [
+                663.0,
+                129.0
+            ],
+            [
+                622.0,
+                116.0
+            ],
+            [
+                96.0,
+                1507.0
+            ],
+            [
+                644.0,
+                1527.0
+            ],
+            [
+                614.0,
+                170.0
+            ],
+            [
+                613.5132460312647,
+                1347.6396139648607
+            ],
+            [
+                398.70587158203125,
+                989.4287109375
+            ],
+            [
+                333.1407165527344,
+                393.6822509765625
+            ],
+            [
+                382.0835266113281,
+                486.9733581542969
+            ]
+        ],
+        "control_point_anchor_ids": [
+            "anchor_custom_01",
+            "anchor_custom_02",
+            "anchor_custom_03",
+            "anchor_zone_Zone 1_c0",
+            "anchor_zone_Zone 1_c1",
+            "anchor_zone_Zone 1_c2",
+            "anchor_zone_Zone 1_c3",
+            "anchor_zone_Zone 2_c0",
+            "anchor_zone_Zone 2_c1",
+            "anchor_zone_Zone 2_c2",
+            "anchor_zone_Zone 2_c3",
+            "anchor_zone_Zone 3_c0",
+            "anchor_zone_Zone 3_c1",
+            "anchor_zone_Zone 3_c2",
+            "anchor_zone_Zone 3_c3",
+            "anchor_zone_Outer Silhouette_c2",
+            "anchor_zone_Outer Silhouette_c3",
+            "anchor_zone_Outer Silhouette_c6",
+            "anchor_zone_Outer Silhouette_c8",
+            "anchor_zone_Outer Silhouette_c9",
+            "anchor_zone_Outer Silhouette_c10",
+            "anchor_zone_Outer Silhouette_c11",
+            "anchor_zone_Outer Silhouette_c12",
+            "anchor_zone_Outer Silhouette_c14",
+            "anchor_zone_Outer Silhouette_c17",
+            "anchor_zone_Outer Silhouette_c18",
+            "anchor_zone_Outer Silhouette_c19",
+            "anchor_zone_Outer Silhouette_c20",
+            "anchor_zone_Outer Silhouette_c21",
+            "anchor_zone_Outer Silhouette_c23",
+            "anchor_zone_Outer Silhouette_c24",
+            "anchor_zone_Outer Silhouette_c25",
+            "anchor_zone_Outer Silhouette_c26",
+            "anchor_zone_Outer Silhouette_c27",
+            "anchor_zone_Outer Silhouette_c29",
+            "anchor_zone_Outer Silhouette_c30",
+            "anchor_zone_Outer Silhouette_c31",
+            "anchor_zone_Outer Silhouette_c34",
+            "anchor_zone_Outer Silhouette_c37",
+            "anchor_zone_Outer Silhouette_c39",
+            "anchor_zone_Outer Silhouette_c40",
+            "anchor_zone_Outer Silhouette_c41",
+            "anchor_zone_Outer Silhouette_c43",
+            "anchor_zone_Outer Silhouette_c45",
+            "anchor_zone_Outer Silhouette_c47",
+            "anchor_zone_Outer Silhouette_c49",
+            "anchor_zone_Outer Silhouette_c50",
+            "anchor_zone_Outer Silhouette_c52",
+            "anchor_zone_Outer Silhouette_c53",
+            "anchor_zone_Outer Silhouette_c55",
+            "anchor_zone_Outer Silhouette_c56",
+            "anchor_zone_Outer Silhouette_c58",
+            "anchor_zone_Outer Silhouette_c60",
+            "anchor_zone_Outer Silhouette_c63",
+            "anchor_zone_Outer Silhouette_c64",
+            "anchor_zone_Outer Silhouette_c67",
+            "anchor_outer_01",
+            "anchor_outer_02",
+            "anchor_outer_03",
+            "anchor_outer_04",
+            "anchor_outer_05",
+            "anchor_outer_06",
+            "anchor_outer_07",
+            "anchor_outer_08",
+            "anchor_outer_09",
+            "anchor_outer_10",
+            "anchor_outer_11",
+            "anchor_outer_12",
+            "anchor_outer_13",
+            "anchor_outer_14",
+            "anchor_outer_15",
+            "anchor_outer_16",
+            "anchor_outer_18",
+            "anchor_outer_19",
+            "anchor_outer_20",
+            "anchor_outer_21",
+            "anchor_outer_22",
+            "anchor_outer_23",
+            "anchor_outer_24",
+            "anchor_outer_25",
+            "anchor_custom_04",
+            "anchor_custom_05",
+            "anchor_custom_06",
+            "anchor_custom_07"
+        ],
+        "grid_rows": 4,
+        "grid_cols": 3
+    },
+    "features": {
+        "features": [],
+        "quality_metrics": {}
+    }
+}

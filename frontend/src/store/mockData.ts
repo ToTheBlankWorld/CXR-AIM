@@ -1,5 +1,8 @@
 import { Shot } from "./useStore";
 
+// Single development feature flag controlling mock data fallbacks (false = strictly live backend data)
+export const ALLOW_DEV_MOCK_FALLBACK = false;
+
 // Get a target number (1, 2, 3, 4, or 5) from a shooter's ID
 export const getTargetNumber = (shooter: any | null | undefined): string => {
   if (!shooter) return "All";
@@ -24,8 +27,11 @@ export const getTargetNumber = (shooter: any | null | undefined): string => {
 };
 
 // Generates 5 consistent shots for a shooter based on their ID and active session.
-// Uses deterministic profiles so they are stable.
+// Uses deterministic profiles so they are stable when ALLOW_DEV_MOCK_FALLBACK is true.
 export const getDeterministicMockShots = (sessionId: string, shooterId: string): Shot[] => {
+  if (!ALLOW_DEV_MOCK_FALLBACK) {
+    return [];
+  }
   const cleanId = shooterId.toString().trim().toUpperCase();
   // Simple deterministic hash function
   let hash = 0;
@@ -49,46 +55,47 @@ export const getDeterministicMockShots = (sessionId: string, shooterId: string):
   }
 
   // 5 distinct templates: Expert, Marksman, Novice, Sharpshooter, Amateur
+  // Scores clamped to {0, 2, 3, 4, 5}
   const templates = [
     // Template 0: Expert (e.g. Kumar, Shooter A) -> Centered, tight spread, high score
     [
-      { score: 10, decimal: 10.4, x: 2.1, y: -1.5, ring: 10, distRing: 0.5, err: 0.11, tOffset: 0 },
-      { score: 10, decimal: 10.2, x: -3.5, y: 1.2, ring: 10, distRing: 0.9, err: 0.14, tOffset: 85 },
-      { score: 9, decimal: 9.8, x: 7.2, y: -4.8, ring: 9, distRing: -1.2, err: 0.18, tOffset: 195 },
-      { score: 10, decimal: 10.7, x: 0.8, y: -0.4, ring: 10, distRing: 0.3, err: 0.08, tOffset: 310 },
-      { score: 9, decimal: 9.6, x: -9.5, y: 6.2, ring: 9, distRing: -1.8, err: 0.15, tOffset: 430 }
+      { score: 5, decimal: 5.0, x: 2.1, y: -1.5, ring: 5, distRing: 0.5, err: 0.11, tOffset: 0 },
+      { score: 5, decimal: 5.0, x: -3.5, y: 1.2, ring: 5, distRing: 0.9, err: 0.14, tOffset: 85 },
+      { score: 4, decimal: 4.0, x: 7.2, y: -4.8, ring: 4, distRing: -1.2, err: 0.18, tOffset: 195 },
+      { score: 5, decimal: 5.0, x: 0.8, y: -0.4, ring: 5, distRing: 0.3, err: 0.08, tOffset: 310 },
+      { score: 4, decimal: 4.0, x: -9.5, y: 6.2, ring: 4, distRing: -1.8, err: 0.15, tOffset: 430 }
     ],
     // Template 1: Marksman (e.g. Singh, Shooter B) -> Moderately centered, medium spread
     [
-      { score: 9, decimal: 9.1, x: -14.2, y: 11.5, ring: 9, distRing: 1.4, err: 0.25, tOffset: 15 },
-      { score: 8, decimal: 8.7, x: 25.8, y: -20.4, ring: 8, distRing: -0.8, err: 0.28, tOffset: 110 },
-      { score: 9, decimal: 9.4, x: 11.2, y: 10.5, ring: 9, distRing: 1.1, err: 0.22, tOffset: 240 },
-      { score: 7, decimal: 7.8, x: -38.5, y: -30.1, ring: 7, distRing: -2.2, err: 0.35, tOffset: 375 },
-      { score: 8, decimal: 8.3, x: -22.4, y: 22.2, ring: 8, distRing: 1.5, err: 0.29, tOffset: 510 }
+      { score: 4, decimal: 4.0, x: -14.2, y: 11.5, ring: 4, distRing: 1.4, err: 0.25, tOffset: 15 },
+      { score: 4, decimal: 4.0, x: 25.8, y: -20.4, ring: 4, distRing: -0.8, err: 0.28, tOffset: 110 },
+      { score: 5, decimal: 5.0, x: 11.2, y: 10.5, ring: 5, distRing: 1.1, err: 0.22, tOffset: 240 },
+      { score: 3, decimal: 3.0, x: -38.5, y: -30.1, ring: 3, distRing: -2.2, err: 0.35, tOffset: 375 },
+      { score: 4, decimal: 4.0, x: -22.4, y: 22.2, ring: 4, distRing: 1.5, err: 0.29, tOffset: 510 }
     ],
     // Template 2: Novice (e.g. Ali, Shooter C) -> Wider spread, lower scores
     [
-      { score: 8, decimal: 8.0, x: 28.5, y: -25.2, ring: 8, distRing: -0.9, err: 0.34, tOffset: 30 },
-      { score: 6, decimal: 6.4, x: -62.4, y: 50.1, ring: 6, distRing: 2.1, err: 0.45, tOffset: 165 },
-      { score: 8, decimal: 8.2, x: 24.1, y: -22.4, ring: 8, distRing: -1.1, err: 0.38, tOffset: 290 },
-      { score: 5, decimal: 5.2, x: -95.5, y: -82.1, ring: 5, distRing: -3.5, err: 0.52, tOffset: 415 },
-      { score: 7, decimal: 7.5, x: 42.2, y: 35.1, ring: 7, distRing: 1.4, err: 0.40, tOffset: 560 }
+      { score: 4, decimal: 4.0, x: 28.5, y: -25.2, ring: 4, distRing: -0.9, err: 0.34, tOffset: 30 },
+      { score: 3, decimal: 3.0, x: -62.4, y: 50.1, ring: 3, distRing: 2.1, err: 0.45, tOffset: 165 },
+      { score: 4, decimal: 4.0, x: 24.1, y: -22.4, ring: 4, distRing: -1.1, err: 0.38, tOffset: 290 },
+      { score: 2, decimal: 2.0, x: -95.5, y: -82.1, ring: 2, distRing: -3.5, err: 0.52, tOffset: 415 },
+      { score: 3, decimal: 3.0, x: 42.2, y: 35.1, ring: 3, distRing: 1.4, err: 0.40, tOffset: 560 }
     ],
     // Template 3: Sharpshooter (e.g. Khan, Shooter D) -> High precision, consistent results
     [
-      { score: 10, decimal: 10.1, x: 4.8, y: -3.2, ring: 10, distRing: 0.8, err: 0.12, tOffset: 40 },
-      { score: 9, decimal: 9.9, x: -8.5, y: 5.1, ring: 9, distRing: -0.6, err: 0.16, tOffset: 130 },
-      { score: 9, decimal: 9.7, x: 10.2, y: -6.4, ring: 9, distRing: -0.8, err: 0.15, tOffset: 220 },
-      { score: 9, decimal: 9.5, x: -12.4, y: -8.1, ring: 9, distRing: -1.0, err: 0.17, tOffset: 340 },
-      { score: 9, decimal: 9.8, x: 6.5, y: 7.2, ring: 9, distRing: -0.7, err: 0.14, tOffset: 460 }
+      { score: 5, decimal: 5.0, x: 4.8, y: -3.2, ring: 5, distRing: 0.8, err: 0.12, tOffset: 40 },
+      { score: 5, decimal: 5.0, x: -8.5, y: 5.1, ring: 5, distRing: -0.6, err: 0.16, tOffset: 130 },
+      { score: 4, decimal: 4.0, x: 10.2, y: -6.4, ring: 4, distRing: -0.8, err: 0.15, tOffset: 220 },
+      { score: 5, decimal: 5.0, x: -12.4, y: -8.1, ring: 5, distRing: -1.0, err: 0.17, tOffset: 340 },
+      { score: 4, decimal: 4.0, x: 6.5, y: 7.2, ring: 4, distRing: -0.7, err: 0.14, tOffset: 460 }
     ],
     // Template 4: Amateur (e.g. Das, Shooter E) -> High scatter, inconsistent scoring
     [
-      { score: 7, decimal: 7.4, x: -44.2, y: 32.5, ring: 7, distRing: 1.8, err: 0.38, tOffset: 20 },
-      { score: 7, decimal: 7.1, x: 38.6, y: -35.2, ring: 7, distRing: -1.9, err: 0.36, tOffset: 145 },
-      { score: 6, decimal: 6.8, x: -55.8, y: 48.4, ring: 6, distRing: 2.5, err: 0.41, tOffset: 275 },
-      { score: 6, decimal: 6.1, x: 65.2, y: -52.1, ring: 6, distRing: -2.8, err: 0.44, tOffset: 400 },
-      { score: 5, decimal: 5.4, x: -88.4, y: -74.2, ring: 5, distRing: -3.8, err: 0.49, tOffset: 520 }
+      { score: 3, decimal: 3.0, x: -44.2, y: 32.5, ring: 3, distRing: 1.8, err: 0.38, tOffset: 20 },
+      { score: 3, decimal: 3.0, x: 38.6, y: -35.2, ring: 3, distRing: -1.9, err: 0.36, tOffset: 145 },
+      { score: 2, decimal: 2.0, x: -55.8, y: 48.4, ring: 2, distRing: 2.5, err: 0.41, tOffset: 275 },
+      { score: 0, decimal: 0.0, x: 65.2, y: -52.1, ring: 0, distRing: -2.8, err: 0.44, tOffset: 400 },
+      { score: 2, decimal: 2.0, x: -88.4, y: -74.2, ring: 2, distRing: -3.8, err: 0.49, tOffset: 520 }
     ]
   ];
 

@@ -50,6 +50,7 @@ export interface Session {
   bullets_per_drill: number | null;
   unit_number: string | null;
   session_date: string | null;
+  target_count: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -75,6 +76,17 @@ export interface Candidate {
   is_verified: boolean;
 }
 
+export interface AuthUser {
+  id: string;
+  username: string;
+  role: "shooter" | "instructor" | "technician" | "developer";
+  is_active: boolean;
+  last_active_at?: string | null;
+  created_at: string;
+}
+
+export type ViewRole = "technician" | "instructor" | "shooter" | "developer";
+
 interface PlatformState {
   activeSession: Session | null;
   wsStatus: "connected" | "disconnected" | "connecting";
@@ -85,7 +97,10 @@ interface PlatformState {
   baselineUrl: string | null;
   currentFrameUrl: string | null;
   targetDefinition: any | null;
-  userRole: "technician" | "instructor" | "shooter";
+  userRole: ViewRole;
+  user: AuthUser | null;
+  isAuthenticated: boolean;
+  authInitialized: boolean;
   minCaliber: string;
   maxCaliber: string;
   minScore: string;
@@ -102,7 +117,9 @@ interface PlatformState {
   setBaselineUrl: (url: string | null) => void;
   setCurrentFrameUrl: (url: string | null) => void;
   setTargetDefinition: (targetDef: any | null) => void;
-  setUserRole: (role: "technician" | "instructor" | "shooter") => void;
+  setUserRole: (role: ViewRole) => void;
+  setAuth: (user: AuthUser | null) => void;
+  setAuthInitialized: (initialized: boolean) => void;
   updateShot: (shot: Shot) => void;
   setMinCaliber: (val: string) => void;
   setMaxCaliber: (val: string) => void;
@@ -133,7 +150,10 @@ export const useStore = create<PlatformState>((set) => ({
   baselineUrl: null,
   currentFrameUrl: null,
   targetDefinition: null,
-  userRole: "technician",
+  userRole: "instructor",
+  user: null,
+  isAuthenticated: false,
+  authInitialized: false,
   minCaliber: "",
   maxCaliber: "",
   minScore: "",
@@ -175,7 +195,19 @@ export const useStore = create<PlatformState>((set) => ({
   setBaselineUrl: (baselineUrl) => set({ baselineUrl }),
   setCurrentFrameUrl: (currentFrameUrl) => set({ currentFrameUrl }),
   setTargetDefinition: (targetDefinition) => set({ targetDefinition }),
-  setUserRole: (userRole) => set({ userRole }),
+  setUserRole: (userRole) => {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("taris_user_role", userRole);
+        localStorage.setItem("pilss_user_role", userRole);
+      } catch (e) {
+        // Ignore
+      }
+    }
+    set({ userRole });
+  },
+  setAuth: (user) => set({ user, isAuthenticated: user !== null && user.is_active }),
+  setAuthInitialized: (authInitialized) => set({ authInitialized }),
   updateShot: (updatedShot) => set((state) => {
     const newShots = state.shots.map((s) => s.id === updatedShot.id ? updatedShot : s);
     
@@ -220,7 +252,10 @@ export const useStore = create<PlatformState>((set) => ({
     baselineUrl: null,
     currentFrameUrl: null,
     targetDefinition: null,
-    userRole: "technician",
+    userRole: "instructor",
+    user: null,
+    isAuthenticated: false,
+    authInitialized: false,
     minCaliber: "",
     maxCaliber: "",
     minScore: "",
