@@ -32,13 +32,27 @@ import org.pilss.mobile.core.common.PilssResult
 import org.pilss.mobile.core.network.WorkstationAddress
 import org.pilss.mobile.data.local.PairingStore
 import org.pilss.mobile.data.repository.SessionRepository
-import org.pilss.mobile.ui.components.PilssCard
-import org.pilss.mobile.ui.components.PilssLoadingIndicator
-import org.pilss.mobile.ui.components.PilssSecondaryButton
-import org.pilss.mobile.ui.components.PilssSectionHeader
-import org.pilss.mobile.ui.components.PilssStatus
-import org.pilss.mobile.ui.components.PilssStatusIndicator
-import org.pilss.mobile.ui.theme.PilssSpacing
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.VideocamOff
+import androidx.compose.ui.unit.dp
+import org.pilss.mobile.ui.kit.TarisButtonSize
+import org.pilss.mobile.ui.kit.TarisButtonVariant
+import org.pilss.mobile.ui.kit.TarisCard
+import org.pilss.mobile.ui.kit.TarisKeyRow
+import org.pilss.mobile.ui.kit.TarisKitButton
+import org.pilss.mobile.ui.kit.TarisListItem
+import org.pilss.mobile.ui.kit.TarisSection
+import org.pilss.mobile.ui.kit.TarisStatusPill
+import org.pilss.mobile.ui.kit.TarisTone
+import org.pilss.mobile.ui.kit.TarisType
+import org.pilss.mobile.ui.kit.tarisToneColor
 
 // ---------------------------------------------------------------------------
 // Shared state: workstation diagnostics (technician). Every value comes
@@ -141,7 +155,7 @@ class DiagnosticsViewModel(
     }
 }
 
-/** TECHNICIAN tab content (diagnostics + monitoring entry points). */
+/** TECHNICIAN tab content (diagnostics, Stage 13E RN parity). */
 @Composable
 fun DiagnosticsContent(
     repository: SessionRepository
@@ -160,86 +174,105 @@ fun DiagnosticsContent(
         }
     )
     val state by viewModel.uiState.collectAsState()
+    val scheme = MaterialTheme.colorScheme
+    val reachable = state.serverReachable == true
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(PilssSpacing.md)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        PilssSectionHeader(text = "Workstation")
-        PilssCard {
-            if (state.serverReachable == true) {
-                PilssStatusIndicator(label = "TARIS SERVER", status = PilssStatus.ONLINE)
-                Spacer(modifier = Modifier.height(PilssSpacing.xs))
-                Text(
-                    text = "Version ${state.serverVersion ?: "—"} · Protocol v${state.protocolVersion ?: "?"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                PilssStatusIndicator(label = "TARIS SERVER", status = PilssStatus.OFFLINE)
-                Text(
-                    text = if (state.serverReachable == null && !state.loading) {
-                        "Status unavailable — workstation did not respond."
-                    } else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 600.dp)
+        ) {
+            TarisSection(title = "Workstation")
+            TarisListItem(
+                icon = Icons.Rounded.Dns,
+                tone = if (reachable) TarisTone.ONLINE else TarisTone.OFFLINE,
+                title = if (reachable) "TARIS SERVER" else "TARIS SERVER offline",
+                subtitle = if (reachable) null else "Status unavailable \u2014 workstation did not respond.",
+                trailing = {
+                    TarisStatusPill(
+                        label = "",
+                        statusText = if (reachable) "online" else "offline",
+                        dotColor = tarisToneColor(
+                            if (reachable) TarisTone.ONLINE else TarisTone.OFFLINE
+                        )
+                    )
+                }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            TarisCard(paddingDp = 16f) {
+                TarisKeyRow(label = "Version", value = state.serverVersion ?: "\u2014")
+                TarisKeyRow(
+                    label = "Protocol",
+                    value = state.protocolVersion?.let { "v$it" } ?: "v\u2014"
                 )
             }
-        }
 
-        PilssSectionHeader(text = "Camera")
-        PilssCard {
+            TarisSection(title = "Camera")
             when {
-                state.loading -> PilssLoadingIndicator()
-                state.camera.online == null -> Text(
-                    text = "CAMERA STATUS UNAVAILABLE",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                state.loading -> TarisListItem(
+                    icon = Icons.Rounded.Schedule,
+                    tone = TarisTone.MUTED,
+                    title = "Checking camera\u2026"
                 )
-                state.camera.online == true -> {
-                    PilssStatusIndicator(label = "CAMERA", status = PilssStatus.ONLINE)
-                    Spacer(modifier = Modifier.height(PilssSpacing.xs))
-                    Text(
-                        text = "${state.camera.width ?: "?"} × ${state.camera.height ?: "?"} px (reported by workstation)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                else -> {
-                    PilssStatusIndicator(label = "CAMERA", status = PilssStatus.OFFLINE)
-                    Text(
-                        text = "Camera is not running on the workstation.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        PilssSectionHeader(text = "Configuration")
-        PilssCard {
-            if (state.aiVerifierEnabled == null) {
-                Text(
-                    text = "AI VERIFIER STATUS UNAVAILABLE",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                state.camera.online == null -> TarisListItem(
+                    icon = Icons.Rounded.VideocamOff,
+                    tone = TarisTone.MUTED,
+                    title = "CAMERA STATUS UNAVAILABLE"
                 )
-            } else {
-                PilssStatusIndicator(
-                    label = "AI VERIFIER",
-                    status = if (state.aiVerifierEnabled == true) PilssStatus.ONLINE else PilssStatus.OFFLINE
+                state.camera.online == true -> TarisListItem(
+                    icon = Icons.Rounded.PhotoCamera,
+                    tone = TarisTone.ONLINE,
+                    title = "CAMERA online",
+                    subtitle = "${state.camera.width ?: "?"} \u00d7 ${state.camera.height ?: "?"} px (reported by workstation)"
+                )
+                else -> TarisListItem(
+                    icon = Icons.Rounded.VideocamOff,
+                    tone = TarisTone.OFFLINE,
+                    title = "CAMERA offline",
+                    subtitle = "Camera is not running on the workstation."
                 )
             }
+
+            TarisSection(title = "Configuration")
+            TarisListItem(
+                icon = Icons.Rounded.SmartToy,
+                tone = when (state.aiVerifierEnabled) {
+                    true -> TarisTone.ONLINE
+                    false -> TarisTone.STALE
+                    null -> TarisTone.MUTED
+                },
+                title = "AI VERIFIER",
+                subtitle = when (state.aiVerifierEnabled) {
+                    true -> "Enabled on the workstation."
+                    false -> "Disabled on the workstation."
+                    null -> "Status unavailable."
+                }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+            TarisKitButton(
+                text = "REFRESH DIAGNOSTICS",
+                onClick = viewModel::refresh,
+                variant = TarisButtonVariant.OUTLINE,
+                size = TarisButtonSize.MD,
+                icon = Icons.Rounded.Refresh,
+                loading = state.loading,
+                block = true
+            )
+            Text(
+                text = "Monitoring only \u2014 the workstation owns all camera and CV processing.",
+                style = TarisType.caption,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp)
+            )
         }
-
-        PilssSecondaryButton(text = "REFRESH DIAGNOSTICS", onClick = viewModel::refresh, modifier = Modifier.fillMaxWidth())
-
-        Text(
-            text = "Monitoring only — the workstation owns all camera and CV processing.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

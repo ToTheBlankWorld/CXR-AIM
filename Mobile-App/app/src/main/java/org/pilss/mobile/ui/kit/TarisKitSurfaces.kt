@@ -374,16 +374,17 @@ fun TarisStatusPill(
     }
 }
 
-/** RN UISection: overline header with mt24/mb12 rhythm. */
+/** RN UISection: overline header with mt24/mb12 rhythm
+ *  ([topPaddingDp] 4 for the first Appearance header, per RN). */
 @Composable
-fun TarisSection(title: String, modifier: Modifier = Modifier) {
+fun TarisSection(title: String, modifier: Modifier = Modifier, topPaddingDp: Float = 24f) {
     Text(
         text = title.uppercase(),
         style = TarisType.overline,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 12.dp),
+            .padding(top = topPaddingDp.dp, bottom = 12.dp),
         maxLines = 1
     )
 }

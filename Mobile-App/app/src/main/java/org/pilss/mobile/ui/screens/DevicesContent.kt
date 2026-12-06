@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,13 +39,25 @@ import org.pilss.mobile.data.dto.MobileDeviceDto
 import org.pilss.mobile.data.dto.MobileDeviceListDto
 import org.pilss.mobile.data.local.PairingStore
 import org.pilss.mobile.domain.developer.DevicesDataSource
-import org.pilss.mobile.ui.components.PilssCard
-import org.pilss.mobile.ui.components.PilssConnectionBadge
-import org.pilss.mobile.ui.components.PilssLoadingIndicator
-import org.pilss.mobile.ui.components.PilssPrimaryButton
-import org.pilss.mobile.ui.components.PilssSecondaryButton
-import org.pilss.mobile.ui.components.PilssStatus
-import org.pilss.mobile.ui.theme.PilssSpacing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.ui.unit.dp
+import org.pilss.mobile.ui.kit.TarisButtonSize
+import org.pilss.mobile.ui.kit.TarisButtonVariant
+import org.pilss.mobile.ui.kit.TarisConfirmSheet
+import org.pilss.mobile.ui.kit.TarisEmptyState
+import org.pilss.mobile.ui.kit.TarisKitButton
+import org.pilss.mobile.ui.kit.TarisKitChipButton
+import org.pilss.mobile.ui.kit.TarisListItem
+import org.pilss.mobile.ui.kit.TarisStatusPill
+import org.pilss.mobile.ui.kit.TarisTone
+import org.pilss.mobile.ui.kit.tarisToneColor
 
 data class DevicesUiState(
     val loading: Boolean = false,
@@ -182,24 +195,45 @@ internal fun formatLastSeen(lastSeenAt: String?): String? {
     return normalized.ifBlank { null }
 }
 
-private fun MobileDeviceDto.connection(staleAfterMinutes: Int): String = when {
-    status == "revoked" -> "revoked"
-    status == "inactive" -> "inactive"
-    lastSeenAt == null -> "offline"
-    else -> {
-        val seen = runCatching {
-            val normalized = lastSeenAt!!.replace(" ", "T")
-            java.time.Instant.parse(normalized + if (normalized.endsWith("Z")) "" else "Z")
-        }.getOrNull()
-        if (seen != null && System.currentTimeMillis() - seen.toEpochMilli() <= staleAfterMinutes * 60_000L) {
-            "online"
-        } else {
-            "stale"
-        }
+/**
+ * RN deviceBadgeLabel parity (Stage 13E): revoked/inactive pass
+ * through; active devices are online unless a parseable last-seen
+ * stamp is older than the stale window (missing/unparseable stamps
+ * stay online); anything else is offline. Pure (nowMs injected).
+ */
+internal fun deviceBadgeLabel(device: MobileDeviceDto, staleAfterMinutes: Int, nowMs: Long): String = when {
+    device.status == "revoked" -> "revoked"
+    device.status == "inactive" -> "inactive"
+    device.status == "active" -> {
+        val seen = parseLastSeen(device.lastSeenAt)
+        if (seen != null && nowMs - seen > staleAfterMinutes * 60_000L) "stale" else "online"
     }
+    else -> "offline"
 }
 
-/** DEVICES tab content (developer). Rendered inside the authenticated shell. */
+private fun parseLastSeen(lastSeenAt: String?): Long? {
+    if (lastSeenAt.isNullOrBlank()) return null
+    val normalized = lastSeenAt.replace(" ", "T")
+    return runCatching {
+        java.time.Instant.parse(normalized + if (normalized.endsWith("Z")) "" else "Z").toEpochMilli()
+    }.getOrNull()
+}
+
+private fun MobileDeviceDto.connection(
+    staleAfterMinutes: Int,
+    nowMs: Long = System.currentTimeMillis()
+): String = deviceBadgeLabel(this, staleAfterMinutes, nowMs)
+
+/** RN badge tone mapping: online/stale pass through, revoked/offline
+ *  read offline, inactive reads pending (muted). */
+internal fun deviceBadgeTone(label: String): org.pilss.mobile.ui.kit.TarisTone = when (label) {
+    "online" -> org.pilss.mobile.ui.kit.TarisTone.ONLINE
+    "stale" -> org.pilss.mobile.ui.kit.TarisTone.STALE
+    "revoked", "offline" -> org.pilss.mobile.ui.kit.TarisTone.OFFLINE
+    else -> org.pilss.mobile.ui.kit.TarisTone.MUTED
+}
+
+/** DEVICES tab content (developer, Stage 13E RN parity). */
 @Composable
 fun DevicesContent() {
     val app = LocalContext.current.applicationContext as PilssApplication
@@ -223,130 +257,112 @@ fun DevicesContent() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(PilssSpacing.md)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        notice?.let {
-            PilssCard {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 600.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            notice?.let { text ->
+                val ok = text.contains("REVOKED")
+                TarisListItem(
+                    icon = if (ok) Icons.Rounded.VerifiedUser else Icons.Rounded.WarningAmber,
+                    tone = if (ok) TarisTone.ONLINE else TarisTone.OFFLINE,
+                    title = if (ok) "DEVICE REVOKED" else "Revocation failed",
+                    subtitle = if (ok) {
+                        "Its sessions were terminated."
+                    } else {
+                        "The workstation rejected the revocation."
+                    },
+                    onClick = viewModel::dismissNotice
                 )
             }
-        }
 
-        when {
-            state.loading -> PilssLoadingIndicator(label = "Loading devices…")
-            state.errorMessage != null -> PilssCard {
-                Text(
-                    text = state.errorMessage!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
+            when {
+                state.loading && state.devices.isEmpty() -> TarisListItem(
+                    icon = Icons.Rounded.Schedule,
+                    tone = TarisTone.MUTED,
+                    title = "Loading devices\u2026"
                 )
-                PilssSecondaryButton(text = "RETRY", onClick = { viewModel.load() })
-            }
-            else -> {
-                state.devices.forEach { device ->
-                    val conn = device.connection(state.staleAfterMinutes)
-                    PilssCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = device.displayName ?: device.deviceId.take(8),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${device.platform.uppercase()} · ${device.appVersion ?: "?"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            PilssConnectionBadge(
-                                text = conn,
-                                status = when (conn) {
-                                    "online" -> PilssStatus.ONLINE
-                                    "revoked", "inactive" -> PilssStatus.OFFLINE
-                                    "stale" -> PilssStatus.WARNING
-                                    else -> PilssStatus.PENDING
-                                }
-                            )
-                        }
-                        val lastUser = device.lastUsername?.let { user ->
-                            device.lastRole?.let { role -> "$user · $role" } ?: user
-                        }
-                        if (lastUser != null) {
-                            Text(
-                                text = "Last user: $lastUser",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        formatLastSeen(device.lastSeenAt)?.let { seen ->
-                            Text(
-                                text = "Last seen: $seen",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (device.status == "active") {
-                            Spacer(modifier = Modifier.height(PilssSpacing.sm))
-                            org.pilss.mobile.ui.components.PilssSecondaryButton(
-                                text = "REVOKE",
-                                onClick = { revokeTarget = device },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-                if (state.devices.isEmpty()) {
-                    PilssCard {
-                        Text(
-                            text = "No mobile devices registered.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                state.errorMessage != null && state.devices.isEmpty() -> TarisListItem(
+                    icon = Icons.Rounded.Storage,
+                    tone = TarisTone.OFFLINE,
+                    title = "Registry unavailable",
+                    subtitle = state.errorMessage,
+                    trailing = {
+                        TarisKitChipButton(
+                            text = "RETRY",
+                            onClick = viewModel::load,
+                            variant = TarisButtonVariant.SOFT
                         )
                     }
-                }
-            }
-        }
-
-        revokeTarget?.let { target ->
-            PilssCard {
-                Text(
-                    text = "Revoke device ${target.displayName ?: target.deviceId.take(8)}?",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = "This immediately terminates all sessions for this device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                state.devices.isEmpty() && !state.loading -> TarisEmptyState(
+                    icon = Icons.Rounded.Devices,
+                    title = "No mobile devices registered."
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(PilssSpacing.md)
-                ) {
-                    PilssSecondaryButton(
-                        text = "CANCEL",
-                        onClick = { revokeTarget = null },
-                        modifier = Modifier.weight(1f)
-                    )
-                    PilssPrimaryButton(
-                        text = "REVOKE",
-                        onClick = {
-                            viewModel.revoke(target.deviceId)
-                            revokeTarget = null
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                else -> state.devices.forEach { device ->
+                    val badge = device.connection(state.staleAfterMinutes)
+                    val tone = deviceBadgeTone(badge)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TarisListItem(
+                            icon = if (device.status == "revoked") {
+                                Icons.Rounded.WarningAmber
+                            } else {
+                                Icons.Rounded.Smartphone
+                            },
+                            tone = tone,
+                            title = device.displayName ?: device.deviceId.take(8),
+                            subtitle = deviceSubtitleLines(device).joinToString("\n"),
+                            trailing = {
+                                TarisStatusPill(
+                                    label = "",
+                                    statusText = badge,
+                                    dotColor = tarisToneColor(tone)
+                                )
+                            }
+                        )
+                        if (device.status == "active") {
+                            TarisKitButton(
+                                text = "REVOKE",
+                                onClick = { revokeTarget = device },
+                                variant = TarisButtonVariant.OUTLINE,
+                                size = TarisButtonSize.MD,
+                                icon = Icons.Rounded.WarningAmber,
+                                block = false
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+
+    revokeTarget?.let { target ->
+        TarisConfirmSheet(
+            show = true,
+            onDismiss = { revokeTarget = null },
+            title = "Revoke device ${target.deviceId.take(8)}?",
+            message = "This immediately terminates all sessions for this device.",
+            confirmLabel = "REVOKE",
+            onConfirm = {
+                viewModel.revoke(target.deviceId)
+                revokeTarget = null
+            },
+            icon = Icons.Rounded.WarningAmber,
+            danger = true
+        )
+    }
 }
+
+/** RN subtitle lines: platform/version, last user+role, last seen. */
+private fun deviceSubtitleLines(device: MobileDeviceDto): List<String> = listOfNotNull(
+    "${device.platform.uppercase()} \u00b7 ${device.appVersion ?: "?"}",
+    device.lastUsername?.let { user -> "Last user: $user \u00b7 ${device.lastRole ?: "?"}" },
+    formatLastSeen(device.lastSeenAt)?.let { seen -> "Last seen: $seen" }
+)

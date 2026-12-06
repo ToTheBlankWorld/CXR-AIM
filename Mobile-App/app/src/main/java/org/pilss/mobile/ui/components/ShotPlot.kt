@@ -7,24 +7,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import org.pilss.mobile.core.model.UserRole
+import androidx.compose.ui.unit.dp
 import org.pilss.mobile.data.dto.ShotDto
+import org.pilss.mobile.ui.theme.TarisColors
+import kotlin.math.max
 
 /**
- * Shot-position plot (Stage 8): renders AUTHORITATIVE backend coordinates
- * only. x_calibrated/y_calibrated are millimeters in the target frame with
- * the same orientation the web client uses on canvas (x → right,
- * y → down, LiveTargetView.tsx mapping). This is a position plot — it does
- * NOT draw scoring rings (ring geometry is backend/CV territory) and does
- * not compute anything.
- *
- * The plot is a pure function of the shots list: Compose only re-draws it
- * when the shot state actually changes.
+ * ShotPlot — RN parity (Stage 13E). Backend x/y_calibrated are
+ * millimetres from the target's TOP-LEFT corner (NOT its centre), so
+ * the auto-fitted bounds map them straight into the rounded frame:
+ * extent = max(100, max(x), max(y)) * 1.12 (signed), mapped from an
+ * 8dp inset. Markers scale with plot size: valid filled success,
+ * latest filled primary + ring, invalid error ring (even latest).
+ * Frame: r24 stroke 3dp outline; axes outline@75% stroke 2dp.
  */
 @Composable
 fun ShotPlot(
@@ -34,60 +35,60 @@ fun ShotPlot(
     val plotShots = shots.filter { it.xCalibrated != null && it.yCalibrated != null }
     val frameColor = MaterialTheme.colorScheme.outline
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
-    // TARIS palette with preserved meaning: primary = latest shot,
-    // success = valid shots, error = invalid shots.
     val latestColor = MaterialTheme.colorScheme.primary
-    val validColor = MaterialTheme.colorScheme.secondary
-    val invalidColor = MaterialTheme.colorScheme.error
+    val validColor = TarisColors.current.success
+    val invalidColor = TarisColors.current.error
     val latestId = plotShots.lastOrNull()?.id
 
-    val description = buildString {
-        append("Shot position plot with ${plotShots.size} plotted shots in millimeters from target center")
-    }
+    val description =
+        "Shot position plot with ${plotShots.size} plotted shots in millimeters from target center"
 
     Box(modifier = modifier.semantics { contentDescription = description }) {
         Canvas(modifier = Modifier.fillMaxSize().aspectRatio(1f)) {
-            val extent = plotShots.fold(100f) { acc, s ->
-                maxOf(acc, kotlin.math.abs(s.xCalibrated!!.toFloat()), kotlin.math.abs(s.yCalibrated!!.toFloat()))
-            } * 1.15f // padding
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val scale = size.minDimension / 2f / extent
+            val extent = max(
+                100f,
+                max(
+                    plotShots.maxOfOrNull { it.xCalibrated!!.toFloat() } ?: 0f,
+                    plotShots.maxOfOrNull { it.yCalibrated!!.toFloat() } ?: 0f
+                )
+            ) * 1.12f
+            val inset = 8.dp.toPx()
+            val inner = size.minDimension - inset * 2f
+            val half = size.minDimension / 2f
+            fun toPx(v: Float): Float = inset + (v / extent) * inner
+            val shotR = (size.minDimension * 0.02f).coerceIn(2.5.dp.toPx(), 5.dp.toPx())
 
-            // frame
             drawRoundRect(
                 color = frameColor,
-                topLeft = Offset(8f, 8f),
-                size = androidx.compose.ui.geometry.Size(size.width - 16f, size.height - 16f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(24f, 24f),
-                style = Stroke(width = 3f)
+                topLeft = Offset(inset, inset),
+                size = Size(inner, inner),
+                cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                style = Stroke(width = 3.dp.toPx())
             )
-            // axes
-            drawLine(gridColor, Offset(center.x, 8f), Offset(center.x, size.height - 8f), strokeWidth = 2f)
-            drawLine(gridColor, Offset(8f, center.y), Offset(size.width - 8f, center.y), strokeWidth = 2f)
+            drawLine(gridColor, Offset(inset, half), Offset(size.minDimension - inset, half), strokeWidth = 2.dp.toPx())
+            drawLine(gridColor, Offset(half, inset), Offset(half, size.minDimension - inset), strokeWidth = 2.dp.toPx())
 
             plotShots.forEach { shot ->
-                val x = center.x + shot.xCalibrated!!.toFloat() * scale
-                val y = center.y + shot.yCalibrated!!.toFloat() * scale
-                val isLatest = shot.id == latestId
-                val color = when {
-                    !shot.isValid -> invalidColor
-                    isLatest -> latestColor
-                    else -> validColor
-                }
-                val radius = if (isLatest) 10f else 6f
-                if (shot.isValid) {
-                    drawCircle(color = color, radius = radius, center = Offset(x, y))
-                } else {
-                    drawCircle(
-                        color = color, radius = radius, center = Offset(x, y),
-                        style = Stroke(width = 3f)
-                    )
-                }
-                if (isLatest) {
-                    drawCircle(
-                        color = color, radius = radius + 6f, center = Offset(x, y),
-                        style = Stroke(width = 2f)
-                    )
+                val cx = toPx(shot.xCalibrated!!.toFloat())
+                val cy = toPx(shot.yCalibrated!!.toFloat())
+                val pos = Offset(cx, cy)
+                when {
+                    shot.isValid && shot.id == latestId -> {
+                        drawCircle(color = latestColor, radius = shotR * 1.4f, center = pos)
+                        drawCircle(
+                            color = latestColor, radius = shotR * 2.2f, center = pos,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                    !shot.isValid -> {
+                        drawCircle(
+                            color = invalidColor, radius = shotR, center = pos,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                    else -> {
+                        drawCircle(color = validColor, radius = shotR, center = pos)
+                    }
                 }
             }
         }

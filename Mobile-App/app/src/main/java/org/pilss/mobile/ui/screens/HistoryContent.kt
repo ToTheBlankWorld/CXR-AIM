@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +16,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -37,14 +37,28 @@ import org.pilss.mobile.data.dto.ShotDto
 import org.pilss.mobile.data.local.PairingStore
 import org.pilss.mobile.data.repository.SessionDetail
 import org.pilss.mobile.data.repository.SessionRepository
-import org.pilss.mobile.ui.components.PilssCard
-import org.pilss.mobile.ui.components.PilssLoadingIndicator
-import org.pilss.mobile.ui.components.PilssSkeletonRows
-import org.pilss.mobile.ui.components.PilssSecondaryButton
-import org.pilss.mobile.ui.components.PilssSectionHeader
 import org.pilss.mobile.ui.components.ShotPlot
-import org.pilss.mobile.ui.theme.PilssSpacing
-import org.pilss.mobile.ui.theme.PilssTextStyles
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.ui.unit.sp
+import org.pilss.mobile.ui.kit.TarisBackButton
+import org.pilss.mobile.ui.kit.TarisButtonSize
+import org.pilss.mobile.ui.kit.TarisButtonVariant
+import org.pilss.mobile.ui.kit.TarisCard
+import org.pilss.mobile.ui.kit.TarisEmptyState
+import org.pilss.mobile.ui.kit.TarisKeyRow
+import org.pilss.mobile.ui.kit.TarisKitButton
+import org.pilss.mobile.ui.kit.TarisKitChipButton
+import org.pilss.mobile.ui.kit.TarisListItem
+import org.pilss.mobile.ui.kit.TarisSection
+import org.pilss.mobile.ui.kit.TarisSkeletonRows
+import org.pilss.mobile.ui.kit.TarisTone
+import org.pilss.mobile.ui.kit.TarisType
 
 /**
  * HISTORY tab (Stage 8): paginated session history (REST only) with a
@@ -152,105 +166,134 @@ fun HistoryContent() {
     )
     val state by viewModel.uiState.collectAsState()
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        state.detail?.let { detail ->
-            SessionDetailContent(
-                detail = detail,
-                onBack = viewModel::closeDetail
-            )
-            return@Column
-        }
-        if (state.detailNotFound) {
-            PilssCard {
-                Text(
-                    text = "SESSION UNAVAILABLE",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 600.dp)
+        ) {
+            val detail = state.detail
+            when {
+                detail != null -> SessionDetailContent(
+                    detail = detail,
+                    onBack = viewModel::closeDetail
                 )
-                Text(
-                    text = "This session could not be loaded from the workstation.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                PilssSecondaryButton(text = "BACK TO HISTORY", onClick = viewModel::closeDetail, modifier = Modifier.fillMaxWidth())
-            }
-            return@Column
-        }
-        if (state.detailLoading) {
-            PilssLoadingIndicator(label = "Loading session…")
-            return@Column
-        }
-
-        when {
-            state.loading && state.sessions.isEmpty() -> PilssSkeletonRows(rows = 4)
-            state.error && state.sessions.isEmpty() -> PilssCard {
-                Text(
-                    text = "Unable to load session history from the workstation.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
-                )
-                PilssSecondaryButton(text = "RETRY", onClick = viewModel::refresh, modifier = Modifier.fillMaxWidth())
-            }
-            !state.error && state.sessions.isEmpty() -> PilssCard {
-                Text(
-                    text = "NO SESSION HISTORY",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Sessions recorded by the workstation will appear here.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            else -> LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = org.pilss.mobile.ui.theme.PilssDimens.registryListMaxHeight)
-            ) {
-                items(state.sessions, key = { it.id }) { session ->
-                    PilssCard(modifier = Modifier.padding(vertical = PilssSpacing.xs)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = session.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${session.status.uppercase()} · ${session.sessionDate ?: session.createdAt?.take(10) ?: "—"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            PilssSecondaryButton(
-                                text = "OPEN",
-                                onClick = { viewModel.openDetail(session.id) }
+                state.detailNotFound -> {
+                    DetailBackHeader(label = "Session detail", onBack = viewModel::closeDetail)
+                    TarisListItem(
+                        icon = Icons.Rounded.ErrorOutline,
+                        tone = TarisTone.OFFLINE,
+                        title = "SESSION UNAVAILABLE",
+                        subtitle = "This session could not be loaded from the workstation.",
+                        trailing = {
+                            TarisKitChipButton(
+                                text = "BACK",
+                                onClick = viewModel::closeDetail,
+                                variant = TarisButtonVariant.SOFT
                             )
                         }
-                    }
+                    )
                 }
-                item {
-                    if (!state.endReached) {
-                        PilssSecondaryButton(
-                            text = "LOAD MORE",
-                            onClick = viewModel::loadMore,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = PilssSpacing.sm)
+                state.detailLoading -> {
+                    DetailBackHeader(label = "Loading session\u2026", onBack = viewModel::closeDetail, loadingStyle = true)
+                    TarisSkeletonRows(rows = 4)
+                }
+                else -> {
+                    when {
+                        state.loading && state.sessions.isEmpty() -> TarisSkeletonRows(rows = 4)
+                        state.error && state.sessions.isEmpty() -> TarisListItem(
+                            icon = Icons.Rounded.WifiOff,
+                            tone = TarisTone.OFFLINE,
+                            title = "Unable to load session history",
+                            subtitle = "The workstation did not respond.",
+                            trailing = {
+                                TarisKitChipButton(
+                                    text = "RETRY",
+                                    onClick = viewModel::refresh,
+                                    variant = TarisButtonVariant.SOFT
+                                )
+                            }
+                        )
+                        !state.error && state.sessions.isEmpty() && !state.loading -> TarisEmptyState(
+                            icon = Icons.Rounded.History,
+                            title = "NO SESSION HISTORY",
+                            message = "Sessions recorded by the workstation will appear here."
+                        )
+                        else -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                state.sessions.forEach { session ->
+                                    TarisListItem(
+                                        icon = Icons.Rounded.GpsFixed,
+                                        tone = TarisTone.PRIMARY,
+                                        title = session.name,
+                                        subtitle = "${session.status.uppercase()} \u00b7 ${session.sessionDate ?: session.createdAt?.take(10) ?: "\u2014"}",
+                                        trailing = {
+                                            TarisKitChipButton(
+                                                text = "OPEN",
+                                                onClick = { viewModel.openDetail(session.id) },
+                                                variant = TarisButtonVariant.SOFT
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                            if (!state.endReached) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                TarisKitButton(
+                                    text = "LOAD MORE",
+                                    onClick = viewModel::loadMore,
+                                    variant = TarisButtonVariant.OUTLINE,
+                                    size = TarisButtonSize.MD,
+                                    icon = Icons.Rounded.ExpandMore,
+                                    loading = state.loading,
+                                    block = true
+                                )
+                            }
+                        }
+                    }
+                    if (state.error && state.sessions.isNotEmpty()) {
+                        Text(
+                            text = "Some history could not be loaded.",
+                            style = TarisType.caption,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp)
                         )
                     }
                 }
             }
         }
-        if (state.error && state.sessions.isNotEmpty()) {
+    }
+}
+
+@Composable
+private fun DetailBackHeader(label: String, onBack: () -> Unit, loadingStyle: Boolean = false) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .padding(top = 4.dp, bottom = if (loadingStyle) 16.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        TarisBackButton(onClick = onBack, contentDescription = "Back to history")
+        if (loadingStyle) {
             Text(
-                text = "Some history could not be loaded.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(PilssSpacing.sm)
+                text = label,
+                style = TarisType.subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Text(
+                text = label.uppercase(),
+                style = TarisType.micro.copy(letterSpacing = 1.2.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -261,101 +304,89 @@ private fun SessionDetailContent(
     detail: SessionDetail,
     onBack: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(PilssSpacing.md)
-    ) {
-        PilssCard {
-            Text(
-                text = detail.session.name,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "${detail.session.status.uppercase()} · unit ${detail.session.unitNumber ?: "—"}",
-                style = PilssTextStyles.MetricSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+    val scheme = MaterialTheme.colorScheme
+    DetailBackHeader(label = "Session detail", onBack = onBack)
+    Text(
+        text = detail.session.name,
+        style = TarisType.h3,
+        color = scheme.onSurface,
+        modifier = Modifier.padding(bottom = 4.dp)
+    )
+    Text(
+        text = "${detail.session.status.uppercase()} \u00b7 unit ${detail.session.unitNumber ?: "\u2014"}",
+        style = TarisType.metricSm,
+        color = scheme.onSurfaceVariant
+    )
 
-        PilssSectionHeader(text = "Final statistics")
-        PilssCard {
-            val stats = detail.statistics
-            if (stats == null) {
-                Text(
-                    text = "No statistics available for this session.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Text(
-                    text = "TOTAL SHOTS ${stats.totalShots}",
-                    style = PilssTextStyles.MetricMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Avg diameter ${stats.averageDiameterPx ?: "—"} px",
-                    style = PilssTextStyles.MetricSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Camera ${stats.cameraStatus ?: "—"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+    TarisSection(title = "Final statistics")
+    TarisCard(paddingDp = 16f) {
+        val stats = detail.statistics
+        TarisKeyRow(
+            label = "Total shots",
+            value = (stats?.totalShots ?: detail.shots.size).toString()
+        )
+        stats?.averageDiameterPx?.let { avg ->
+            TarisKeyRow(label = "Avg diameter", value = "$avg px")
         }
-
-        if (detail.shots.isNotEmpty()) {
-            PilssSectionHeader(text = "Shot positions")
-            PilssCard {
-                ShotPlot(shots = detail.shots, modifier = Modifier.fillMaxWidth())
-            }
-            PilssSectionHeader(text = "Shots (${detail.shots.size})")
-            PilssCard {
-                Column(verticalArrangement = Arrangement.spacedBy(PilssSpacing.xs)) {
-                    detail.shots.takeLast(10).reversed().forEach { shot ->
-                        DetailShotRow(shot = shot)
-                    }
-                }
-            }
-        } else {
-            PilssSectionHeader(text = "Shots")
-            PilssCard {
-                Text(
-                    text = "No shots recorded in this session.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        if (!stats?.cameraStatus.isNullOrBlank()) {
+            TarisKeyRow(label = "Camera", value = stats!!.cameraStatus!!, valueStyle = TarisType.bodySm)
         }
-
-        PilssSecondaryButton(text = "BACK TO HISTORY", onClick = onBack, modifier = Modifier.fillMaxWidth())
     }
+
+    TarisSection(title = "Shot positions")
+    TarisCard(paddingDp = 16f) {
+        ShotPlot(shots = detail.shots, modifier = Modifier.fillMaxWidth())
+    }
+
+    TarisSection(title = "Shots (${detail.shots.size})")
+    if (detail.shots.isEmpty()) {
+        Text(
+            text = "No shots recorded in this session.",
+            style = TarisType.bodySm,
+            color = scheme.onSurfaceVariant
+        )
+    } else {
+        TarisCard(paddingDp = 16f) {
+            detail.shots.takeLast(10).reversed().forEach { shot ->
+                DetailShotRow(shot = shot)
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(24.dp))
+    TarisKitButton(
+        text = "BACK TO HISTORY",
+        onClick = onBack,
+        variant = TarisButtonVariant.OUTLINE,
+        size = TarisButtonSize.MD,
+        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+        block = true
+    )
 }
 
 @Composable
 private fun DetailShotRow(shot: ShotDto) {
+    val scheme = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = "#${shot.shotNumber}${if (shot.isValid) "" else " (invalid)"}",
-            style = PilssTextStyles.MetricSmall,
-            color = MaterialTheme.colorScheme.onSurface
+            style = TarisType.metricSm,
+            color = scheme.onSurface
         )
         Text(
-            text = buildString {
-                append(shot.zoneName ?: "zone —")
-                shot.score?.let { append(" · ")
-                    append(it)
-                    append(" pts") }
+            text = if (shot.zoneName != null) {
+                "${shot.zoneName} \u00b7 ${shot.score ?: "\u2014"} pts"
+            } else {
+                "zone \u2014"
             },
-            style = PilssTextStyles.MetricSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = TarisType.metricSm,
+            color = scheme.onSurfaceVariant
         )
     }
 }

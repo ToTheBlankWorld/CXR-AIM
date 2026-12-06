@@ -41,6 +41,8 @@ data class ShotDto(
     @SerialName("shot_number") val shotNumber: Int,
     @SerialName("x_calibrated") val xCalibrated: Double? = null,
     @SerialName("y_calibrated") val yCalibrated: Double? = null,
+    @SerialName("x_warped") val xWarped: Double? = null,
+    @SerialName("y_warped") val yWarped: Double? = null,
     val score: Int? = null,
     @SerialName("decimal_score") val decimalScore: Double? = null,
     @SerialName("distance_to_center_mm") val distanceToCenterMm: Double? = null,

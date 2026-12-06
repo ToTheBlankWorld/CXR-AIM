@@ -64,8 +64,7 @@ import org.pilss.mobile.data.dto.SessionDto
 import org.pilss.mobile.data.dto.ShotDto
 import org.pilss.mobile.data.dto.TargetDefinitionDto
 import org.pilss.mobile.ui.components.RealtimeStatusBadge
-import org.pilss.mobile.ui.components.ShotPlot
-import org.pilss.mobile.ui.components.TargetVisualizer
+import org.pilss.mobile.ui.components.TargetOrPlot
 import org.pilss.mobile.ui.components.rememberPilssHaptics
 import org.pilss.mobile.ui.kit.TarisBadge
 import org.pilss.mobile.ui.kit.TarisButtonSize
@@ -412,6 +411,15 @@ private fun LiveConsoleView(
     val session = sessionState.session ?: return
     val scheme = MaterialTheme.colorScheme
     val semantics = TarisColors.current
+    // Rectified target photo (RN parity): upright workstation "Target"
+    // view, cache-busted by shot count so new shots swap the photo.
+    val appForImage = LocalContext.current.applicationContext as PilssApplication
+    val workstationAddress = appForImage.container.pairingStore.loadPaired()?.let {
+        org.pilss.mobile.core.network.WorkstationAddress(it.host, it.port)
+    } ?: appForImage.container.configStore.load()
+    val targetImageUrl = workstationAddress?.let { address ->
+        "http://${address.host}:${address.port}/static/uploads/rectified_${session.id}.png?v=${sessionState.shots.size}"
+    }
 
     val shots = sessionState.shots
     val statistics = sessionState.statistics
@@ -551,7 +559,7 @@ private fun LiveConsoleView(
             .border(1.dp, scheme.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
     ) {
         Box(modifier = Modifier.padding(16.dp).padding(bottom = 8.dp)) {
-            TargetVisual(geometry = sessionState.targetGeometry, shots = shots)
+            TargetVisual(geometry = sessionState.targetGeometry, shots = shots, imageUrl = targetImageUrl)
         }
         if (sessionState.baselineFilePath == null) {
             Text(
@@ -864,32 +872,18 @@ private fun SectionWithBadge(title: String, badgeText: String, badgeTone: TarisT
 }
 
 @Composable
-private fun TargetVisual(geometry: TargetDefinitionDto?, shots: List<ShotDto>) {
-    val w = geometry?.widthMm
-    val h = geometry?.heightMm
-    if (geometry != null && w != null && h != null && w > 0 && h > 0) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-        ) {
-            val widthDp = maxWidth.value
-            val fittedHeightDp = minOf(widthDp / (w / h).toFloat(), 420f)
-            TargetVisualizer(
-                geometry = geometry,
-                shots = shots,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(fittedHeightDp.dp)
-            )
-        }
-    } else {
-        ShotPlot(
+private fun TargetVisual(geometry: TargetDefinitionDto?, shots: List<ShotDto>, imageUrl: String?) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+    ) {
+        TargetOrPlot(
+            geometry = geometry,
             shots = shots,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            modifier = Modifier.fillMaxWidth(),
+            maxHeightDp = 420f,
+            imageUrl = imageUrl
         )
     }
 }
