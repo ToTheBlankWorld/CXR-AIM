@@ -17,6 +17,11 @@ androidxSecurityCrypto = "1.1.0-alpha06"
 kotlinxSerializationJson = "1.11.0"
 kotlinxCoroutinesTest = "1.10.2"
 junit = "4.13.2"
+# Kyant Backdrop: real backdrop blur + edge lens refraction for the
+# Liquid Glass chrome (same public library family used by modern
+# Compose music players). Apache-2.0; rendered only on API 31+ with a
+# solid translucent fallback below that.
+kyantBackdrop = "2.0.0-alpha03"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -45,6 +50,7 @@ androidx-camera-view = { group = "androidx.camera", name = "camera-view", versio
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "androidxSecurityCrypto" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutinesTest" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "kyantBackdrop" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

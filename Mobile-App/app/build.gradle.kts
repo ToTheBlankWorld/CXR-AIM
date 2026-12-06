@@ -50,6 +50,11 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
 
+    // Liquid Glass chrome (Stage 13): backdrop blur + lens refraction for
+    // the floating dock and glass surfaces. No network, no trackers —
+    // pure local rendering over the app's own recorded layer.
+    implementation(libs.kyant.backdrop)
+
     // LAN networking stack (Stage 2): OkHttp + Retrofit with explicit
     // timeouts, kotlinx-serialization DTOs. All traffic targets the
     // user-configured local workstation only — no cloud endpoints.
