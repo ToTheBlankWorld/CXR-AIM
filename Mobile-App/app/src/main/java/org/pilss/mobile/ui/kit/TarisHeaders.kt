@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,7 +60,8 @@ fun TarisBackButton(
 /**
  * RN entry-screen header (Stage 13B): px20 pt8 pb12, gap8; optional
  * kit back button; LoraSemi title 18/24 + micro subtitle at 1.2px
- * tracking, uppercase, text-lo.
+ * tracking, uppercase, text-lo. [titleStyle] defaults to the 18sp
+ * title cut (Scan QR uses the 16sp subtitle cut).
  */
 @Composable
 fun TarisEntryHeader(
@@ -65,14 +69,17 @@ fun TarisEntryHeader(
     subtitle: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    backDescription: String = "Back"
+    backDescription: String = "Back",
+    titleStyle: androidx.compose.ui.text.TextStyle = TarisType.title,
+    topPaddingDp: Float = 8f
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = 20.dp)
-            .padding(top = 8.dp, bottom = 12.dp),
+            .padding(top = topPaddingDp.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -82,7 +89,7 @@ fun TarisEntryHeader(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                style = TarisType.title,
+                style = titleStyle,
                 color = scheme.onSurface,
                 maxLines = 1
             )

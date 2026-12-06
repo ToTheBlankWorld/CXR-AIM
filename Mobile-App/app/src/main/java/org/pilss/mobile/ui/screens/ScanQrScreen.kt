@@ -19,14 +19,22 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -59,10 +67,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import org.pilss.mobile.PilssApplication
 import org.pilss.mobile.domain.pairing.PairingAttempt
-import org.pilss.mobile.ui.components.PilssCard
-import org.pilss.mobile.ui.components.PilssPrimaryButtonWide
-import org.pilss.mobile.ui.components.PilssSecondaryButton
-import org.pilss.mobile.ui.components.PilssTopBar
+import org.pilss.mobile.ui.animation.PilssMotion
+import org.pilss.mobile.ui.kit.TarisButtonSize
+import org.pilss.mobile.ui.kit.TarisButtonVariant
+import org.pilss.mobile.ui.kit.TarisEntryHeader
+import org.pilss.mobile.ui.kit.TarisKitButton
+import org.pilss.mobile.ui.kit.TarisType
+import org.pilss.mobile.ui.theme.TarisColors
 import org.pilss.mobile.ui.scanner.QrAnalyzer
 import org.pilss.mobile.ui.theme.PilssSpacing
 import java.util.concurrent.Executors
@@ -156,11 +167,13 @@ fun ScanQrScreen(onBack: () -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            PilssTopBar(
-                title = "SCAN QR CODE",
-                subtitle = "Workstation pairing",
-                showBack = true,
-                onBack = onBack
+            TarisEntryHeader(
+                title = "Scan QR code",
+                subtitle = "WORKSTATION PAIRING",
+                onBack = onBack,
+                backDescription = "Back",
+                titleStyle = TarisType.subtitle,
+                topPaddingDp = 12f
             )
         }
     ) { padding ->
@@ -183,17 +196,52 @@ fun ScanQrScreen(onBack: () -> Unit) {
                                 }
                             )
                         }
+                        // RN footer (Stage 13C): always visible under the
+                        // preview — animated status line (green once
+                        // paired) + CONNECTION OPTIONS escape button.
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(PilssSpacing.lg),
+                                .fillMaxWidth()
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))
+                                    )
+                                )
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .padding(horizontal = PilssSpacing.screenPadding)
+                                .padding(top = 12.dp, bottom = PilssSpacing.md),
                             verticalArrangement = Arrangement.spacedBy(PilssSpacing.md),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(
-                                text = attemptText(attempt),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onBackground
+                            key(attempt) {
+                                AnimatedVisibility(
+                                    visible = true,
+                                    enter = fadeIn(
+                                        animationSpec = tween(PilssMotion.NORMAL, easing = PilssMotion.EasingStandard)
+                                    ) + slideInVertically(
+                                        animationSpec = tween(PilssMotion.NORMAL, easing = PilssMotion.EasingEmphasized),
+                                        initialOffsetY = { -it / 4 }
+                                    )
+                                ) {
+                                    Text(
+                                        text = attemptText(attempt),
+                                        style = TarisType.label,
+                                        color = if (attempt == PairingAttempt.PAIRED) {
+                                            TarisColors.current.success
+                                        } else {
+                                            Color.White
+                                        },
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
+                            TarisKitButton(
+                                text = "CONNECTION OPTIONS",
+                                onClick = onBack,
+                                size = TarisButtonSize.MD,
+                                variant = TarisButtonVariant.SOLID,
+                                block = true
                             )
                         }
                     } else {
@@ -260,34 +308,44 @@ private fun PermissionOrErrorPanel(
     secondaryLabel: String,
     onSecondary: () -> Unit
 ) {
-    Column(
+    // RN parity (Stage 13C): centered plain message (bodyLarge) with
+    // one primary MD action; Kotlin-only escape states keep their
+    // specific copy/logic, shown in the same RN frame. The title is
+    // retained only as a screen-reader prefix for the message.
+    Box(
         modifier = Modifier
-            .widthIn(max = 480.dp)
+            .fillMaxSize()
             .padding(PilssSpacing.screenPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(PilssSpacing.lg)
+        contentAlignment = Alignment.Center
     ) {
-        PilssCard {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        Column(
+            modifier = Modifier.widthIn(max = 480.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(PilssSpacing.lg)
+        ) {
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = PilssSpacing.sm)
+                style = TarisType.body,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            if (primaryLabel != null) {
+                TarisKitButton(
+                    text = primaryLabel,
+                    onClick = onPrimary,
+                    size = TarisButtonSize.MD,
+                    variant = TarisButtonVariant.SOLID,
+                    block = true
+                )
+            }
+            TarisKitButton(
+                text = secondaryLabel,
+                onClick = onSecondary,
+                size = TarisButtonSize.MD,
+                variant = TarisButtonVariant.OUTLINE,
+                block = true
             )
         }
-        if (primaryLabel != null) {
-            PilssPrimaryButtonWide(text = primaryLabel, onClick = onPrimary)
-        }
-        PilssSecondaryButton(
-            text = secondaryLabel,
-            onClick = onSecondary,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
@@ -434,7 +492,12 @@ private fun cameraErrorMessage(error: Throwable): String {
     }
 }
 
-/** Dashed scan area with a subtle sweeping line (kept deliberately calm). */
+/**
+ * RN corner reticle (Stage 13C): 78% square starting at 16% height,
+ * four solid 36dp corners (4px stroke, white at 75%), and a 3dp
+ * primary sweep line inset 24dp that travels the frame over 1800ms
+ * with a gentle fade.
+ */
 @Composable
 private fun ScanReticleOverlay(modifier: Modifier = Modifier, animate: Boolean) {
     val frameColor = Color.White.copy(alpha = 0.75f)
@@ -444,34 +507,45 @@ private fun ScanReticleOverlay(modifier: Modifier = Modifier, animate: Boolean) 
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800),
+            animation = tween(durationMillis = 1800, easing = androidx.compose.animation.core.EaseInOut),
             repeatMode = RepeatMode.Restart
         ),
         label = "scan-line-progress"
     )
 
     Canvas(modifier = modifier) {
-        val scanSize = Size(size.width * 0.78f, size.width * 0.78f)
-        val topLeft = Offset(
-            (size.width - scanSize.width) / 2f,
-            (size.height - scanSize.height) / 2.4f
-        )
-        drawRoundRect(
-            color = frameColor,
-            topLeft = topLeft,
-            size = scanSize,
-            cornerRadius = CornerRadius(36f, 36f),
-            style = Stroke(
-                width = 4f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(28f, 18f))
+        val frameSize = size.width * 0.78f
+        val left = (size.width - frameSize) / 2f
+        val top = size.height * 0.16f
+        val right = left + frameSize
+        val bottom = top + frameSize
+        val corner = 36.dp.toPx()
+        val strokePx = 4.dp.toPx()
+        val cornerStyle = Stroke(width = strokePx)
+
+        fun cornerArc(rectLeft: Float, rectTop: Float, startAngle: Float) {
+            drawArc(
+                color = frameColor,
+                startAngle = startAngle,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(rectLeft, rectTop),
+                size = Size(corner * 2f, corner * 2f),
+                style = cornerStyle
             )
-        )
-        val sweepY = topLeft.y + scanSize.height * if (animate) lineProgress else 0.5f
+        }
+        cornerArc(left, top, 180f)
+        cornerArc(right - corner * 2f, top, 270f)
+        cornerArc(right - corner * 2f, bottom - corner * 2f, 0f)
+        cornerArc(left, bottom - corner * 2f, 90f)
+
+        val sweepY = top + frameSize * if (animate) lineProgress else 0.5f
+        val sweepAlpha = 0.9f - 0.15f * if (animate) lineProgress else 0.5f
         drawLine(
-            color = accent,
-            start = Offset(topLeft.x + 24f, sweepY),
-            end = Offset(topLeft.x + scanSize.width - 24f, sweepY),
-            strokeWidth = 5f
+            color = accent.copy(alpha = sweepAlpha),
+            start = Offset(left + 24.dp.toPx(), sweepY),
+            end = Offset(right - 24.dp.toPx(), sweepY),
+            strokeWidth = 3.dp.toPx()
         )
     }
 }

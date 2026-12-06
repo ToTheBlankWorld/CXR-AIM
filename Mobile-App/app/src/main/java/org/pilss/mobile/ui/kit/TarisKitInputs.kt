@@ -66,7 +66,9 @@ fun TarisKitInput(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     onDone: (() -> Unit)? = null,
     singleLine: Boolean = true,
-    maxLength: Int? = null
+    maxLength: Int? = null,
+    /** Extra modifiers for the inner text field (autofill semantics). */
+    textFieldModifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantics = TarisColors.current
@@ -113,7 +115,7 @@ fun TarisKitInput(
                             onValueChange(if (maxLength != null) next.take(maxLength) else next)
                         },
                         enabled = enabled,
-                        modifier = Modifier
+                        modifier = textFieldModifier
                             .fillMaxWidth()
                             .onFocusChanged { focused = it.isFocused },
                         textStyle = TarisType.body.copy(color = scheme.onSurface),

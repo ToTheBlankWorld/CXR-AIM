@@ -1,34 +1,48 @@
 package org.pilss.mobile.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -38,27 +52,29 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import org.pilss.mobile.PilssApplication
 import org.pilss.mobile.core.model.ConnectionState
 import org.pilss.mobile.domain.pairing.PairingAttempt
+import org.pilss.mobile.ui.animation.PilssMotion
 import org.pilss.mobile.ui.components.LocalNetworkAccessGate
 import org.pilss.mobile.ui.components.LocalNetworkDeniedNotice
-import org.pilss.mobile.ui.components.PilssCard
-import org.pilss.mobile.ui.components.PilssLoadingIndicator
-import org.pilss.mobile.ui.components.PilssPrimaryButtonWide
-import org.pilss.mobile.ui.components.PilssSecondaryButton
-import org.pilss.mobile.ui.components.PilssSectionHeader
-import org.pilss.mobile.ui.components.PilssStatus
-import org.pilss.mobile.ui.components.PilssStatusIndicator
-import org.pilss.mobile.ui.components.PilssTopBar
 import org.pilss.mobile.ui.components.rememberLocalNetworkAccessGate
-import org.pilss.mobile.ui.theme.PilssDimens
-import org.pilss.mobile.ui.theme.PilssSpacing
-import org.pilss.mobile.ui.theme.PilssTextStyles
+import org.pilss.mobile.ui.kit.TarisBadge
+import org.pilss.mobile.ui.kit.TarisButtonSize
+import org.pilss.mobile.ui.kit.TarisButtonVariant
+import org.pilss.mobile.ui.kit.TarisCard
+import org.pilss.mobile.ui.kit.TarisEntryHeader
+import org.pilss.mobile.ui.kit.TarisKeyRow
+import org.pilss.mobile.ui.kit.TarisKitButton
+import org.pilss.mobile.ui.kit.TarisKitInput
+import org.pilss.mobile.ui.kit.TarisListItem
+import org.pilss.mobile.ui.kit.TarisTone
+import org.pilss.mobile.ui.kit.TarisType
 import org.pilss.mobile.ui.theme.PilssTheme
 
 /**
- * CONNECT TO PILSS (Stage 3). Primary flow: scan the workstation QR.
- * If already paired, the paired workstation is shown with a health-check
- * retry path and a local UNPAIR action. The Stage 2 manual host/port flow
- * remains available as a development fallback.
+ * CONNECT TO TARIS (Stage 13C RN parity layout; Stage 3 logic
+ * unchanged). QR scan is primary; manual server entry is the
+ * fallback; a paired workstation shows its ListItem status, key
+ * rows and retry/unpair actions. All LAN actions still cross the
+ * Android 17 local-network gate exactly as before.
  */
 @Composable
 fun ConnectScreen(
@@ -85,10 +101,9 @@ fun ConnectScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            PilssTopBar(
-                title = "CONNECT TO TARIS",
+            TarisEntryHeader(
+                title = "Connect to TARIS",
                 subtitle = "Workstation pairing",
-                showBack = true,
                 onBack = onBack
             )
         }
@@ -96,17 +111,18 @@ fun ConnectScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .windowInsetsPadding(WindowInsets.navigationBars),
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = PilssDimens.contentMaxWidth)
+                    .widthIn(max = 600.dp)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(PilssSpacing.screenPadding),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(PilssSpacing.lg)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val paired = state.paired
                 if (paired == null) {
@@ -121,14 +137,13 @@ fun ConnectScreen(
                     PairedContent(state = state, viewModel = viewModel, gate = gate)
                 }
 
-                if (gate.accessDenied) {
-                    LocalNetworkDeniedNotice(onDismiss = gate.dismissDenied)
-                }
-
-                PilssSecondaryButton(
+                Spacer(modifier = Modifier.height(24.dp))
+                TarisKitButton(
                     text = "CONTINUE TO LOGIN",
                     onClick = onContinueToLogin,
-                    modifier = Modifier.fillMaxWidth()
+                    variant = TarisButtonVariant.OUTLINE,
+                    size = TarisButtonSize.MD,
+                    block = true
                 )
             }
         }
@@ -164,18 +179,22 @@ private fun NotPairedContent(
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(PilssSpacing.lg)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
             text = "Scan the QR code shown on your TARIS workstation.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onBackground
+            style = TarisType.body,
+            color = MaterialTheme.colorScheme.onSurface
         )
 
-        PilssPrimaryButtonWide(
+        TarisKitButton(
             text = "SCAN QR CODE",
             // The scanner pairs over the LAN: hold the grant before it opens.
-            onClick = { gate.ensureAccess(null) { onScanQr() } }
+            onClick = { gate.ensureAccess(null) { onScanQr() } },
+            size = TarisButtonSize.MD,
+            variant = TarisButtonVariant.SOLID,
+            icon = Icons.Rounded.QrCodeScanner,
+            block = true
         )
 
         PairingOutcomeCard(
@@ -183,66 +202,77 @@ private fun NotPairedContent(
             onResetIdentity = viewModel::resetDeviceIdentity
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { viewModel.toggleManual() }
+                .padding(vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            TextButton(onClick = viewModel::toggleManual) {
-                Text(
-                    text = if (state.manualVisible) "HIDE MANUAL CONNECTION" else "OR — ENTER SERVER MANUALLY",
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
+            Text(
+                text = if (state.manualVisible) "HIDE MANUAL CONNECTION" else "OR \u2014 ENTER SERVER MANUALLY",
+                style = TarisType.label,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
 
-        AnimatedVisibility(visible = state.manualVisible) {
-            Column(verticalArrangement = Arrangement.spacedBy(PilssSpacing.md)) {
-                OutlinedTextField(
+        AnimatedVisibility(
+            visible = state.manualVisible,
+            enter = fadeIn(tween(PilssMotion.NORMAL, easing = PilssMotion.EasingStandard)) +
+                slideInVertically(
+                    animationSpec = tween(PilssMotion.NORMAL, easing = PilssMotion.EasingEmphasized),
+                    initialOffsetY = { -it / 4 }
+                )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                TarisKitInput(
                     value = state.hostInput,
                     onValueChange = viewModel::onHostChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Server address (IP or hostname)") },
-                    placeholder = { Text("192.168.x.x") },
+                    label = "Server address (IP or hostname)",
+                    placeholder = "192.168.x.x",
+                    leadingIcon = Icons.Outlined.Language,
                     isError = state.hostError != null,
-                    supportingText = state.hostError?.let { { Text(it) } },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Next
-                    )
+                    errorText = state.hostError,
+                    keyboardType = KeyboardType.Uri
                 )
-                OutlinedTextField(
+                TarisKitInput(
                     value = state.portInput,
                     onValueChange = viewModel::onPortChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Port") },
-                    placeholder = { Text("8000") },
+                    label = "Port",
+                    placeholder = "8000",
+                    leadingIcon = Icons.Rounded.Dialpad,
                     isError = state.portError != null,
-                    supportingText = state.portError?.let { { Text(it) } },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { runTestConnection() })
+                    errorText = state.portError,
+                    keyboardType = KeyboardType.Number,
+                    onDone = runTestConnection
                 )
-                PilssSecondaryButton(
+                TarisKitButton(
                     text = "TEST CONNECTION",
                     onClick = runTestConnection,
-                    enabled = state.hostInput.isNotBlank() && state.connectionState != ConnectionState.CHECKING,
-                    modifier = Modifier.fillMaxWidth()
+                    variant = TarisButtonVariant.OUTLINE,
+                    size = TarisButtonSize.MD,
+                    loading = state.connectionState == ConnectionState.CHECKING,
+                    enabled = state.hostInput.isNotBlank() &&
+                        state.connectionState != ConnectionState.CHECKING,
+                    block = true
                 )
                 if (state.savedAddress != null) {
-                    StatusLine(
-                        label = "Saved workstation",
-                        value = state.savedAddress!!.hostAndPort
+                    TarisListItem(
+                        icon = Icons.Rounded.Save,
+                        tone = TarisTone.MUTED,
+                        title = "Saved workstation",
+                        subtitle = state.savedAddress!!.hostAndPort
                     )
                 }
-                PilssPrimaryButtonWide(
-                    text = if (state.connecting) "CONNECTING…" else "CONNECT TO WORKSTATION",
+                TarisKitButton(
+                    text = if (state.connecting) "CONNECTING\u2026" else "CONNECT TO WORKSTATION",
                     onClick = runConnect,
-                    enabled = state.canConnect
+                    size = TarisButtonSize.MD,
+                    variant = TarisButtonVariant.SOLID,
+                    icon = Icons.Rounded.Link,
+                    loading = state.connecting,
+                    enabled = state.canConnect,
+                    block = true
                 )
                 ConnectionStatusCard(
                     checking = state.connectionState == ConnectionState.CHECKING,
@@ -255,11 +285,15 @@ private fun NotPairedContent(
                         ConnectionState.SERVER_ERROR -> "The workstation returned an error."
                         else -> null
                     },
-                    addressText = state.lastAddress?.hostAndPort,
+                    serviceName = state.lastHealth?.service,
                     statusText = state.lastHealth?.status?.uppercase(),
                     protocolVersion = state.lastHealth?.protocolVersion
                 )
             }
+        }
+
+        if (gate.accessDenied) {
+            LocalNetworkDeniedNotice(onDismiss = gate.dismissDenied)
         }
     }
 }
@@ -271,60 +305,58 @@ private fun PairedContent(
     gate: LocalNetworkAccessGate
 ) {
     val paired = state.paired ?: return
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(PilssSpacing.lg)
-    ) {
-        PilssCard {
-            Text(
-                text = "TARIS WORKSTATION PAIRED",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(PilssSpacing.sm))
-            StatusLine(label = "Workstation", value = "${paired.host}:${paired.port}")
-            Spacer(modifier = Modifier.height(PilssSpacing.xs))
-            StatusLine(label = "Device", value = paired.deviceId.take(8))
-            Spacer(modifier = Modifier.height(PilssSpacing.xs))
-            StatusLine(label = "Protocol", value = "v${paired.protocolVersion}")
-            Spacer(modifier = Modifier.height(PilssSpacing.md))
-            when (state.connectionState) {
-                ConnectionState.CHECKING -> PilssLoadingIndicator(
-                    label = "Checking TARIS workstation…",
-                    accent = MaterialTheme.colorScheme.tertiary
-                )
-                ConnectionState.CONNECTED -> PilssStatusIndicator(label = "CONNECTION", status = PilssStatus.ONLINE)
-                else -> PilssStatusIndicator(label = "CONNECTION", status = PilssStatus.OFFLINE)
-            }
-            if (state.connectionState !in setOf(ConnectionState.CHECKING, ConnectionState.CONNECTED)) {
-                Spacer(modifier = Modifier.height(PilssSpacing.sm))
-                Text(
-                    text = "TARIS WORKSTATION OFFLINE",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-                Text(
-                    text = "Pairing is kept. Check that the laptop is running and " +
-                        "this device is on the same Wi-Fi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        PilssPrimaryButtonWide(
-            text = "RETRY CONNECTION",
-            onClick = { gate.ensureAccess(paired.host) { viewModel.verifyPaired() } },
-            enabled = state.connectionState != ConnectionState.CHECKING
-        )
-
-        PilssSecondaryButton(
-            text = "UNPAIR WORKSTATION",
-            onClick = viewModel::unpair,
-            modifier = Modifier.fillMaxWidth()
+    val checking = state.connectionState == ConnectionState.CHECKING
+    val connected = state.connectionState == ConnectionState.CONNECTED
+    val (tone, subtitle, badgeText, badgeTone) = when {
+        checking -> Quad(TarisTone.MUTED, "Checking TARIS workstation\u2026", "checking", TarisTone.CONNECTING)
+        connected -> Quad(TarisTone.ONLINE, "Pairing is active on this network.", "paired", TarisTone.ONLINE)
+        else -> Quad(
+            TarisTone.OFFLINE,
+            "Pairing is kept. Check that the laptop is running and this device is on the same Wi-Fi.",
+            "offline",
+            TarisTone.OFFLINE
         )
     }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        TarisListItem(
+            icon = Icons.Rounded.Lan,
+            tone = tone,
+            title = "${paired.host}:${paired.port}",
+            subtitle = subtitle,
+            trailing = { TarisBadge(text = badgeText, tone = badgeTone, pulsing = true) }
+        )
+        TarisCard(paddingDp = 16f) {
+            TarisKeyRow(label = "Workstation", value = "${paired.host}:${paired.port}")
+            TarisKeyRow(label = "Device", value = paired.deviceId.take(8))
+            TarisKeyRow(label = "Protocol", value = "v${paired.protocolVersion}")
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TarisKitButton(
+                text = "RETRY CONNECTION",
+                onClick = { gate.ensureAccess(paired.host) { viewModel.verifyPaired() } },
+                size = TarisButtonSize.MD,
+                variant = TarisButtonVariant.SOLID,
+                icon = Icons.Rounded.Refresh,
+                loading = checking,
+                enabled = !checking,
+                block = true
+            )
+            TarisKitButton(
+                text = "UNPAIR WORKSTATION",
+                onClick = viewModel::unpair,
+                size = TarisButtonSize.MD,
+                variant = TarisButtonVariant.OUTLINE,
+                icon = Icons.Rounded.LinkOff,
+                block = true
+            )
+        }
+    }
 }
+
+private data class Quad(val tone: TarisTone, val subtitle: String, val badgeText: String, val badgeTone: TarisTone)
 
 /** Fixed, user-safe outcome messages for the last QR pairing attempt. */
 @Composable
@@ -332,59 +364,70 @@ private fun PairingOutcomeCard(
     attempt: PairingAttempt,
     onResetIdentity: () -> Unit
 ) {
+    if (attempt == PairingAttempt.IDLE || attempt == PairingAttempt.IN_PROGRESS) return
+    var resetting by remember(attempt) { mutableStateOf(false) }
+    val tone = when (attempt) {
+        PairingAttempt.PAIRED -> TarisTone.ONLINE
+        PairingAttempt.QR_EXPIRED, PairingAttempt.QR_ALREADY_USED -> TarisTone.STALE
+        else -> TarisTone.OFFLINE
+    }
+    val badgeText = if (attempt == PairingAttempt.PAIRED) "paired" else "failed"
     val message = when (attempt) {
-        PairingAttempt.IN_PROGRESS -> "Pairing…" to PilssStatus.CONNECTING
-        PairingAttempt.PAIRED -> "PAIRED — TARIS WORKSTATION CONNECTED" to PilssStatus.ONLINE
+        PairingAttempt.PAIRED -> "PAIRED \u2014 TARIS WORKSTATION CONNECTED"
         PairingAttempt.QR_MALFORMED,
         PairingAttempt.QR_WRONG_TYPE,
         PairingAttempt.QR_INVALID_ENDPOINT ->
-            "Invalid or unreadable pairing code." to PilssStatus.OFFLINE
+            "Invalid or unreadable pairing code."
         PairingAttempt.QR_UNSUPPORTED_VERSION ->
-            "Unsupported pairing version. Update the TARIS app, then generate a new code." to PilssStatus.OFFLINE
+            "Unsupported pairing version. Update the TARIS app, then generate a new code."
         PairingAttempt.QR_EXPIRED ->
-            "This pairing code has expired. Generate a new code." to PilssStatus.OFFLINE
+            "This pairing code has expired. Generate a new code."
         PairingAttempt.QR_ALREADY_USED ->
-            "This pairing code has already been used." to PilssStatus.OFFLINE
+            "This pairing code has already been used."
         PairingAttempt.REJECTED_BY_SERVER ->
-            "TARIS rejected this pairing request." to PilssStatus.OFFLINE
+            "TARIS rejected this pairing request."
         PairingAttempt.DEVICE_LIMIT ->
-            "No additional mobile devices can be paired." to PilssStatus.OFFLINE
+            "No additional mobile devices can be paired."
         PairingAttempt.SERVER_ERROR ->
-            "TARIS workstation encountered an error." to PilssStatus.OFFLINE
+            "TARIS workstation encountered an error."
         PairingAttempt.NETWORK_ERROR ->
-            "Unable to reach TARIS workstation." to PilssStatus.OFFLINE
+            "Unable to reach TARIS workstation."
         PairingAttempt.TIMEOUT ->
-            "Pairing timed out. Try again." to PilssStatus.OFFLINE
-        PairingAttempt.IDLE -> null
-    } ?: return
-
-    PilssCard {
-        PilssStatusIndicator(label = message.first, status = message.second)
+            "Pairing timed out. Try again."
+        else -> return
+    }
+    val subtitle = when (attempt) {
+        // The workstation never discloses why (no oracle for revoked /
+        // used / expired sessions). The recoverable client-side cause is
+        // a revoked installation identity — offer a fresh one.
+        PairingAttempt.REJECTED_BY_SERVER ->
+            "This device was removed from TARIS. Reset Device Identity " +
+                "to pair again \u2014 then generate a NEW code on the workstation " +
+                "and scan it."
+        PairingAttempt.QR_ALREADY_USED ->
+            "Each code works once \u2014 generate a new code on the workstation."
+        else -> null
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TarisListItem(
+            icon = if (attempt == PairingAttempt.PAIRED) Icons.Rounded.Verified else Icons.Rounded.QrCodeScanner,
+            tone = tone,
+            title = message,
+            subtitle = subtitle,
+            trailing = { TarisBadge(text = badgeText, tone = tone, pulsing = true) }
+        )
         if (attempt == PairingAttempt.REJECTED_BY_SERVER) {
-            // The workstation never discloses why (no oracle for revoked /
-            // used / expired sessions). The recoverable client-side cause is
-            // a revoked installation identity — offer a fresh one.
-            Spacer(modifier = Modifier.height(PilssSpacing.sm))
-            Text(
-                text = "This device was removed from TARIS. Reset Device Identity " +
-                    "to pair again — then generate a NEW code on the workstation " +
-                    "and scan it.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(PilssSpacing.sm))
-            PilssSecondaryButton(
+            TarisKitButton(
                 text = "RESET DEVICE IDENTITY",
-                onClick = onResetIdentity,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        if (attempt == PairingAttempt.QR_ALREADY_USED) {
-            Spacer(modifier = Modifier.height(PilssSpacing.xs))
-            Text(
-                text = "Each code works once — generate a new code on the workstation.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                onClick = {
+                    resetting = true
+                    onResetIdentity()
+                    resetting = false
+                },
+                size = TarisButtonSize.MD,
+                variant = TarisButtonVariant.SOFT,
+                loading = resetting,
+                block = false
             )
         }
     }
@@ -395,89 +438,72 @@ private fun ConnectionStatusCard(
     checking: Boolean,
     connected: Boolean,
     headline: String?,
-    addressText: String?,
+    serviceName: String?,
     statusText: String?,
     protocolVersion: Int?
 ) {
-    PilssCard {
-        when {
-            checking -> PilssLoadingIndicator(
-                label = "Checking TARIS workstation…",
-                accent = MaterialTheme.colorScheme.tertiary
+    val scheme = MaterialTheme.colorScheme
+    when {
+        checking -> {
+            TarisListItem(
+                icon = Icons.Rounded.Schedule,
+                tone = TarisTone.MUTED,
+                title = "Checking TARIS workstation\u2026"
             )
-            connected -> {
-                Text(
-                    text = headline ?: "TARIS WORKSTATION FOUND",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+        }
+        connected -> {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TarisListItem(
+                    icon = Icons.Rounded.Verified,
+                    tone = TarisTone.ONLINE,
+                    title = headline ?: "TARIS WORKSTATION FOUND",
+                    trailing = { TarisBadge(text = "online", tone = TarisTone.ONLINE, pulsing = true) }
                 )
-                Spacer(modifier = Modifier.height(PilssSpacing.sm))
-                StatusLine(label = "Server", value = addressText ?: "—")
-                statusText?.let {
-                    Spacer(modifier = Modifier.height(PilssSpacing.xs))
-                    StatusLine(label = "Status", value = it)
+                TarisCard(paddingDp = 16f) {
+                    TarisKeyRow(label = "Server", value = serviceName ?: "\u2014")
+                    TarisKeyRow(label = "Status", value = statusText ?: "\u2014")
+                    TarisKeyRow(label = "Protocol", value = "v${protocolVersion ?: 0}")
                 }
-                protocolVersion?.takeIf { it > 0 }?.let {
-                    Spacer(modifier = Modifier.height(PilssSpacing.xs))
-                    StatusLine(label = "Protocol", value = "v$it")
-                }
-                Spacer(modifier = Modifier.height(PilssSpacing.sm))
-                PilssStatusIndicator(label = "CONNECTION", status = PilssStatus.ONLINE)
-            }
-            headline != null -> {
-                Text(
-                    text = headline,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(PilssSpacing.sm))
-                PilssStatusIndicator(label = "CONNECTION", status = PilssStatus.OFFLINE)
-                Spacer(modifier = Modifier.height(PilssSpacing.md))
-                Text(
-                    text = "Possible causes:",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                listOf(
-                    "Wrong IP address",
-                    "Wrong port",
-                    "The TARIS laptop is not running",
-                    "This device is not on the same Wi-Fi",
-                    "Windows Firewall blocking the port (allow port 8000 on the Private profile)"
-                ).forEach { cause ->
-                    Text(
-                        text = "• $cause",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            else -> {
-                PilssStatusIndicator(label = "CONNECTION", status = PilssStatus.OFFLINE)
-                Spacer(modifier = Modifier.height(PilssSpacing.sm))
-                Text(
-                    text = "Not connected yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
-    }
-}
-
-@Composable
-private fun StatusLine(label: String, value: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(PilssSpacing.sm)) {
-        Text(
-            text = label.uppercase(),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = PilssTextStyles.MetricSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        headline != null -> {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TarisListItem(
+                    icon = Icons.Rounded.WifiOff,
+                    tone = TarisTone.OFFLINE,
+                    title = headline,
+                    trailing = { TarisBadge(text = "offline", tone = TarisTone.OFFLINE) }
+                )
+                TarisCard(paddingDp = 16f) {
+                    Text(
+                        text = "POSSIBLE CAUSES",
+                        style = TarisType.micro,
+                        color = scheme.onSurfaceVariant
+                    )
+                    listOf(
+                        "Wrong IP address",
+                        "Wrong port",
+                        "The TARIS laptop is not running",
+                        "This device is not on the same Wi-Fi",
+                        "Windows Firewall blocking the port (allow port 8000 on the Private profile)"
+                    ).forEach { cause ->
+                        Text(
+                            text = "\u2022 $cause",
+                            style = TarisType.caption,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+        else -> {
+            TarisListItem(
+                icon = Icons.Rounded.WifiOff,
+                tone = TarisTone.MUTED,
+                title = "Not connected yet.",
+                trailing = { TarisBadge(text = "offline", tone = TarisTone.OFFLINE) }
+            )
+        }
     }
 }
 

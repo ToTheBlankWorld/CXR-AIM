@@ -1,16 +1,20 @@
 package org.pilss.mobile.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -24,6 +28,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -78,8 +84,10 @@ fun SplashScreen(navController: NavController) {
 }
 
 /**
- * Brand artwork + initialization indicator. The official composition is
- * the identity — no duplicate text branding surrounds it.
+ * Brand artwork + initialization indicator (Stage 13C RN parity):
+ * centered with 32dp padding, artwork at 68% width / 1.3 aspect,
+ * caption 24dp below at 2.2 tracking. Art zooms in over 420ms
+ * emphasized; caption fades down at +120ms over 280ms.
  */
 @Composable
 private fun SplashContent(darkTheme: Boolean) {
@@ -87,7 +95,8 @@ private fun SplashContent(darkTheme: Boolean) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .padding(32.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -96,26 +105,47 @@ private fun SplashContent(darkTheme: Boolean) {
             ) {
                 AnimatedVisibility(
                     visible = true,
-                    enter = PilssMotion.scaleInSoft()
+                    enter = scaleIn(
+                        animationSpec = tween(PilssMotion.SLOW, easing = PilssMotion.EasingEmphasized),
+                        initialScale = 0.85f
+                    ) + fadeIn(tween(PilssMotion.SLOW, easing = PilssMotion.EasingStandard))
                 ) {
                     Image(
                         painter = painterResource(
                             if (darkTheme) R.drawable.taris_mainscreen_dark
                             else R.drawable.taris_mainscreen_light
                         ),
-                        contentDescription = "TARIS — Target Alignment, Registration and Impact Scoring",
+                        contentDescription = "TARIS \u2014 Target Alignment, Registration and Impact Scoring",
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .wrapContentHeight(),
-                        contentScale = ContentScale.FillWidth
+                            .fillMaxWidth(0.68f)
+                            .aspectRatio(1.3f),
+                        contentScale = ContentScale.Fit
                     )
                 }
-                Spacer(modifier = Modifier.height(PilssSpacing.mdSm))
-                Text(
-                    text = "INITIALIZING SYSTEM",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(modifier = Modifier.height(PilssSpacing.lg))
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn(
+                        animationSpec = tween(
+                            durationMillis = PilssMotion.NORMAL,
+                            delayMillis = 120,
+                            easing = PilssMotion.EasingStandard
+                        )
+                    ) + slideInVertically(
+                        animationSpec = tween(
+                            durationMillis = PilssMotion.NORMAL,
+                            delayMillis = 120,
+                            easing = PilssMotion.EasingEmphasized
+                        ),
+                        initialOffsetY = { -it / 4 }
+                    )
+                ) {
+                    Text(
+                        text = "INITIALIZING SYSTEM",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.2.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

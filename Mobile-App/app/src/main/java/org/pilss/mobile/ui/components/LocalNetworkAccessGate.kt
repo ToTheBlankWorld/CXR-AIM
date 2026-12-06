@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -105,29 +107,24 @@ fun LocalNetworkDeniedNotice(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    PilssCard(modifier = modifier) {
-        Text(
-            text = "LOCAL NETWORK ACCESS BLOCKED",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.error
-        )
-        Text(
-            text = "TARIS reaches your workstation directly on your network. " +
-                "Android only allows that after you grant the nearby-devices " +
-                "(local network) permission — try the action again to be asked, " +
-                "or enable it for TARIS in Android Settings.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(PilssSpacing.sm)) {
-            TextButton(onClick = { openAppDetailsSettings(context) }) {
-                Text("OPEN SETTINGS")
-            }
-            TextButton(onClick = onDismiss) {
-                Text("DISMISS")
-            }
-        }
-    }
+    org.pilss.mobile.ui.kit.TarisListItem(
+        icon = Icons.Rounded.WarningAmber,
+        tone = org.pilss.mobile.ui.kit.TarisTone.OFFLINE,
+        title = "LOCAL NETWORK ACCESS BLOCKED",
+        subtitle = "TARIS reaches your workstation directly on your network. " +
+            "Android only allows that after you grant the nearby-devices " +
+            "(local network) permission \u2014 try the action again to be asked, " +
+            "or enable it for TARIS in Android Settings.",
+        modifier = modifier,
+        trailing = {
+            org.pilss.mobile.ui.kit.TarisKitChipButton(
+                text = "SETTINGS",
+                onClick = { openAppDetailsSettings(context) },
+                variant = org.pilss.mobile.ui.kit.TarisButtonVariant.SOFT
+            )
+        },
+        onClick = onDismiss
+    )
 }
 
 private fun openAppDetailsSettings(context: Context) {

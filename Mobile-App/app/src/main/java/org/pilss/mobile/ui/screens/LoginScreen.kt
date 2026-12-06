@@ -1,29 +1,38 @@
 package org.pilss.mobile.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,12 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.autofill.contentType
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,25 +60,33 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import org.pilss.mobile.PilssApplication
 import org.pilss.mobile.core.common.PilssErrorKind
 import org.pilss.mobile.domain.auth.AuthState
+import org.pilss.mobile.ui.animation.PilssMotion
 import org.pilss.mobile.ui.components.LocalNetworkDeniedNotice
-import org.pilss.mobile.ui.components.PilssCard
-import org.pilss.mobile.ui.components.PilssConnectionBadge
-import org.pilss.mobile.ui.components.PilssPrimaryButtonWide
-import org.pilss.mobile.ui.components.PilssSecondaryButton
 import org.pilss.mobile.ui.components.PilssStatus
-import org.pilss.mobile.ui.components.PilssStatusIndicator
-import org.pilss.mobile.ui.components.PilssTopBar
 import org.pilss.mobile.ui.components.rememberLocalNetworkAccessGate
-import org.pilss.mobile.ui.theme.PilssDimens
-import org.pilss.mobile.ui.theme.PilssSpacing
-import org.pilss.mobile.ui.theme.PilssTextStyles
+import org.pilss.mobile.ui.kit.TarisBadge
+import org.pilss.mobile.ui.kit.TarisButtonSize
+import org.pilss.mobile.ui.kit.TarisButtonVariant
+import org.pilss.mobile.ui.kit.TarisCard
+import org.pilss.mobile.ui.kit.TarisEmptyState
+import org.pilss.mobile.ui.kit.TarisEntryHeader
+import org.pilss.mobile.ui.kit.TarisKitButton
+import org.pilss.mobile.ui.kit.TarisKitInput
+import org.pilss.mobile.ui.kit.TarisListItem
+import org.pilss.mobile.ui.kit.TarisTone
+import org.pilss.mobile.ui.kit.TarisType
+import org.pilss.mobile.ui.kit.tarisTextDisabled
+import org.pilss.mobile.ui.kit.tarisToneSoft
 import org.pilss.mobile.ui.theme.PilssTheme
+import org.pilss.mobile.ui.theme.TarisColors
 
 /**
- * SECURE WORKSTATION LOGIN (Stage 4). Real authentication against the
- * paired workstation: loading, invalid credentials, rate limiting,
- * workstation-unavailable and generic server errors — all mapped to fixed,
- * user-safe messages. Passwords are never persisted or logged.
+ * SECURE WORKSTATION LOGIN (Stage 13C RN parity layout; Stage 4 logic
+ * unchanged). Kit header, workstation ListItem with reachability
+ * badge (or the RN empty state), login-mode card, kit inputs with
+ * leading icons, custom remember-me checkbox, soft error banner,
+ * lg SIGN IN with login icon. Passwords are never persisted or
+ * logged; autofill commit still happens before navigating away.
  */
 @Composable
 fun LoginScreen(
@@ -92,7 +109,6 @@ fun LoginScreen(
         }
     )
     val state by viewModel.uiState.collectAsState()
-    var passwordVisible by rememberSaveable { mutableStateOf(false) }
     val autofillManager = LocalAutofillManager.current
     val gate = rememberLocalNetworkAccessGate()
     // SIGN IN crosses the local network too — same Android 17 gate as the
@@ -127,10 +143,9 @@ fun LoginScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            PilssTopBar(
-                title = "LOGIN",
-                subtitle = "TARIS WORKSTATION",
-                showBack = true,
+            TarisEntryHeader(
+                title = "Login",
+                subtitle = "TARIS Workstation",
                 onBack = onBack
             )
         }
@@ -138,119 +153,68 @@ fun LoginScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .windowInsetsPadding(WindowInsets.navigationBars),
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = PilssDimens.contentMaxWidth)
+                    .widthIn(max = 600.dp)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(PilssSpacing.screenPadding),
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(PilssSpacing.lg)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Workstation + pairing status — same status system as Connect.
-                // The workstation row names the host this login will target,
-                // and its dot reflects an actual health probe for that exact
-                // address (configuration alone is never shown as online).
-                PilssCard {
-                    val workstation = state.workstation
-                    PilssStatusIndicator(
-                        label = "Workstation",
-                        status = state.workstationStatus.toPilssStatus()
-                    )
-                    Spacer(modifier = Modifier.height(PilssSpacing.xs))
-                    if (workstation != null) {
-                        Text(
-                            text = workstation,
-                            style = PilssTextStyles.MetricSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(PilssSpacing.xs))
-                        Text(
-                            text = workstationStatusDetail(state.workstationStatus),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            text = "No workstation configured — connect first.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(PilssSpacing.sm))
-                    Text(
-                        text = "LOGIN MODE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (state.pairedWorkstation != null) {
-                            "QR paired device"
-                        } else {
-                            "Manual workstation login"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(PilssSpacing.sm))
-                    // Device registration is a separate concept from login
-                    // mode. Manual login is NOT a broken pairing state, so it
-                    // is never shown as PENDING — pairing stays OPTIONAL.
-                    LoginPairingSection(
-                        pairedWorkstation = state.pairedWorkstation,
-                        // Pairing registers over the LAN: hold the grant first.
-                        onScanQr = { gate.ensureAccess(null) { onScanQr() } }
-                    )
-                }
+                LoginWorkstationSection(
+                    workstation = state.workstation,
+                    status = state.workstationStatus
+                )
 
-                UsernameField(
+                LoginModeCard(
+                    pairedWorkstation = state.pairedWorkstation,
+                    // Pairing registers over the LAN: hold the grant first.
+                    onScanQr = { gate.ensureAccess(null) { onScanQr() } }
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                TarisKitInput(
                     value = state.username,
-                    onChange = viewModel::onUsernameChange
+                    onValueChange = viewModel::onUsernameChange,
+                    label = "Username",
+                    leadingIcon = Icons.Outlined.Person,
+                    keyboardType = KeyboardType.Text,
+                    textFieldModifier = Modifier.contentType(ContentType.Username)
                 )
 
-                PasswordField(
+                TarisKitInput(
                     value = state.password,
-                    onChange = viewModel::onPasswordChange,
+                    onValueChange = viewModel::onPasswordChange,
+                    label = "Password",
+                    leadingIcon = Icons.Outlined.Lock,
+                    isPassword = true,
+                    keyboardType = KeyboardType.Password,
                     onDone = submitWithGate,
-                    passwordVisible = passwordVisible,
-                    onToggleVisibility = { passwordVisible = !passwordVisible }
+                    textFieldModifier = Modifier.contentType(ContentType.Password)
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = state.rememberMe,
-                        onCheckedChange = viewModel::onRememberMeChange
-                    )
-                    Text(
-                        text = "Remember me",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                TarisRememberMeRow(
+                    checked = state.rememberMe,
+                    onCheckedChange = viewModel::onRememberMeChange
+                )
 
-                state.errorKind?.let { kind ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(PilssSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.error
+                AnimatedVisibility(
+                    visible = state.errorKind != null,
+                    enter = fadeIn(tween(PilssMotion.NORMAL, easing = PilssMotion.EasingStandard)) +
+                        slideInVertically(
+                            animationSpec = tween(PilssMotion.NORMAL, easing = PilssMotion.EasingEmphasized),
+                            initialOffsetY = { -it / 4 }
                         )
-                        Text(
-                            text = loginErrorMessage(kind),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                ) {
+                    state.errorKind?.let { kind ->
+                        LoginErrorBanner(message = loginErrorMessage(kind))
                     }
                 }
 
@@ -258,23 +222,166 @@ fun LoginScreen(
                     LocalNetworkDeniedNotice(onDismiss = gate.dismissDenied)
                 }
 
-                PilssPrimaryButtonWide(
+                TarisKitButton(
                     text = "SIGN IN",
+                    onClick = submitWithGate,
+                    size = TarisButtonSize.LG,
+                    variant = TarisButtonVariant.SOLID,
+                    icon = Icons.AutoMirrored.Rounded.Login,
                     loading = state.authState == AuthState.AUTHENTICATING,
                     loadingText = "SIGNING IN\u2026",
-                    onClick = submitWithGate,
-                    enabled = state.username.isNotBlank() && state.password.isNotBlank()
+                    enabled = state.username.isNotBlank() && state.password.isNotEmpty(),
+                    block = true
                 )
 
                 Text(
                     text = "Your credentials are sent only to the workstation above " +
                         "and are never stored on this device.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = TarisType.caption,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LoginWorkstationSection(workstation: String?, status: WorkstationStatus) {
+    val (tone, badgeText, badgeTone) = when (status) {
+        WorkstationStatus.ONLINE -> Triple(TarisTone.ONLINE, "online", TarisTone.ONLINE)
+        WorkstationStatus.CHECKING -> Triple(TarisTone.CONNECTING, "checking", TarisTone.CONNECTING)
+        WorkstationStatus.OFFLINE -> Triple(TarisTone.OFFLINE, "offline", TarisTone.OFFLINE)
+        WorkstationStatus.NOT_CONFIGURED -> Triple(TarisTone.MUTED, "unknown", TarisTone.MUTED)
+        WorkstationStatus.UNKNOWN -> Triple(TarisTone.MUTED, "unknown", TarisTone.MUTED)
+    }
+    if (workstation != null) {
+        TarisListItem(
+            icon = Icons.Rounded.Lan,
+            tone = tone,
+            title = workstation,
+            subtitle = workstationStatusDetail(status),
+            trailing = {
+                TarisBadge(text = badgeText, tone = badgeTone, pulsing = true)
+            }
+        )
+    } else {
+        TarisEmptyState(
+            icon = Icons.Rounded.WifiOff,
+            title = "No workstation configured",
+            message = "Connect first \u2014 scan the workstation QR or add the server manually."
+        )
+    }
+}
+
+@Composable
+private fun LoginModeCard(pairedWorkstation: String?, onScanQr: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    TarisCard(paddingDp = 16f) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "LOGIN MODE",
+                style = TarisType.micro,
+                color = scheme.onSurfaceVariant
+            )
+            Text(
+                text = if (pairedWorkstation != null) "QR paired device" else "Manual workstation login",
+                style = TarisType.bodySm,
+                color = scheme.onSurface
+            )
+        }
+        when (loginPairingUiState(pairedWorkstation)) {
+            LoginPairingUiState.PAIRED -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TarisBadge(text = "paired", tone = TarisTone.ONLINE)
+                    Text(
+                        text = pairedWorkstation.orEmpty(),
+                        style = TarisType.caption,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+            LoginPairingUiState.OPTIONAL -> {
+                Text(
+                    text = "QR pairing is optional for manual login.",
+                    style = TarisType.caption,
+                    color = scheme.onSurfaceVariant
+                )
+                TarisKitButton(
+                    text = "PAIR WITH QR",
+                    onClick = onScanQr,
+                    size = TarisButtonSize.SM,
+                    variant = TarisButtonVariant.SOFT,
+                    icon = Icons.Rounded.QrCodeScanner,
+                    block = true
+                )
+            }
+        }
+    }
+}
+
+/** RN custom checkbox: 24dp r8 box, 2dp border, check glyph when on. */
+@Composable
+private fun TarisRememberMeRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clickable(role = Role.Checkbox) { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (checked) scheme.primary else scheme.surface)
+                .border(
+                    2.dp,
+                    if (checked) scheme.primary else tarisTextDisabled(),
+                    RoundedCornerShape(8.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (checked) {
+                Text(
+                    text = "\u2713",
+                    style = TarisType.bodySmSemi,
+                    color = scheme.onPrimary
+                )
+            }
+        }
+        Text(
+            text = "Remember me",
+            style = TarisType.bodySm,
+            color = scheme.onSurface
+        )
+    }
+}
+
+/** RN error banner: offline-soft fill, r16, caption in error tone, no icon. */
+@Composable
+private fun LoginErrorBanner(message: String) {
+    val semantics = TarisColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(tarisToneSoft(TarisTone.OFFLINE))
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text(text = message, style = TarisType.caption, color = semantics.error)
     }
 }
 
@@ -294,7 +401,7 @@ internal fun WorkstationStatus.toPilssStatus(): PilssStatus = when (this) {
 internal fun workstationStatusDetail(status: WorkstationStatus): String = when (status) {
     WorkstationStatus.NOT_CONFIGURED -> "No workstation configured."
     WorkstationStatus.UNKNOWN -> "Reachability not verified."
-    WorkstationStatus.CHECKING -> "Checking the workstation health endpoint…"
+    WorkstationStatus.CHECKING -> "Checking the workstation health endpoint\u2026"
     WorkstationStatus.ONLINE -> "Health endpoint reachable."
     WorkstationStatus.OFFLINE -> "Configured, but the health endpoint did not answer."
 }
@@ -309,133 +416,6 @@ enum class LoginPairingUiState { PAIRED, OPTIONAL }
 internal fun loginPairingUiState(pairedWorkstation: String?): LoginPairingUiState =
     if (pairedWorkstation != null) LoginPairingUiState.PAIRED
     else LoginPairingUiState.OPTIONAL
-
-/**
- * Device registration block: PAIRED shows the registered workstation,
- * OPTIONAL states that QR pairing is not required for manual login.
- * There is intentionally no PENDING state — manual login never waits
- * on pairing.
- */
-@Composable
-private fun LoginPairingSection(
-    pairedWorkstation: String?,
-    onScanQr: () -> Unit
-) {
-    when (loginPairingUiState(pairedWorkstation)) {
-        LoginPairingUiState.PAIRED -> {
-            // Registration is a configuration fact, not a liveness signal.
-            PilssConnectionBadge(
-                text = "PAIRED",
-                status = PilssStatus.PENDING
-            )
-            Spacer(modifier = Modifier.height(PilssSpacing.xs))
-            Text(
-                text = pairedWorkstation.orEmpty(),
-                style = PilssTextStyles.MetricSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "Paired device. Reachability is shown above.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        LoginPairingUiState.OPTIONAL -> {
-            Text(
-                text = "DEVICE PAIRING",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Optional",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(PilssSpacing.xs))
-            Text(
-                text = "QR pairing is not required for manual login.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(PilssSpacing.sm))
-            PilssSecondaryButton(
-                text = "PAIR WITH QR",
-                onClick = onScanQr,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
-
-/** Username field with username autofill semantics, so the Android
- *  Password Manager offers saved credentials. The framework drives the
- *  fill interaction from these semantics — no manual node bookkeeping. */
-@Composable
-private fun UsernameField(
-    value: String,
-    onChange: (String) -> Unit
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .contentType(ContentType.Username),
-        label = { Text("Username") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Text,
-            imeAction = ImeAction.Next,
-            autoCorrectEnabled = false
-        )
-    )
-}
-
-/** Password field with current-password autofill semantics (this is a
- *  LOGIN form, never a new-password one). The password itself is never
- *  stored by TARIS — the OS Password Manager owns it. */
-@Composable
-private fun PasswordField(
-    value: String,
-    onChange: (String) -> Unit,
-    onDone: () -> Unit,
-    passwordVisible: Boolean,
-    onToggleVisibility: () -> Unit
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .contentType(ContentType.Password),
-        label = { Text("Password") },
-        singleLine = true,
-        visualTransformation = if (passwordVisible) VisualTransformation.None
-        else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            imeAction = ImeAction.Done,
-            autoCorrectEnabled = false
-        ),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        trailingIcon = {
-            IconButton(onClick = onToggleVisibility) {
-                Icon(
-                    imageVector = if (passwordVisible) {
-                        Icons.Rounded.VisibilityOff
-                    } else {
-                        Icons.Rounded.Visibility
-                    },
-                    contentDescription = if (passwordVisible) {
-                        "Hide password"
-                    } else {
-                        "Show password"
-                    }
-                )
-            }
-        }
-    )
-}
 
 @Preview(name = "Login", showBackground = true, device = "spec:width=411dp,height=891dp")
 @Composable
