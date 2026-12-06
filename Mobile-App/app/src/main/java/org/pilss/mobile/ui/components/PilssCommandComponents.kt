@@ -1,5 +1,6 @@
 package org.pilss.mobile.ui.components
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -9,8 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import org.pilss.mobile.core.websocket.RealtimeState
 import org.pilss.mobile.ui.animation.PilssMotion
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import org.pilss.mobile.ui.theme.PilssDimens
 import org.pilss.mobile.ui.theme.PilssSpacing
 import org.pilss.mobile.ui.theme.PilssStatusColors
@@ -55,12 +59,13 @@ fun PilssCommandHeader(
     statusOnline: Boolean,
     modifier: Modifier = Modifier
 ) {
+    // RN parity (Stage 13B): no internal padding (the screen owns it),
+    // top-aligned, status word in labelLarge textPrimary — the dot
+    // carries the color, the word stays neutral.
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = PilssSpacing.screenPadding, vertical = PilssSpacing.sm),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
         Column {
             Text(
@@ -76,10 +81,12 @@ fun PilssCommandHeader(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PilssSpacing.xs),
-            modifier = Modifier.semantics {
-                contentDescription = "$subtitle: $statusText"
-            }
+            horizontalArrangement = Arrangement.spacedBy(PilssSpacing.sm),
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .semantics {
+                    contentDescription = "$subtitle: $statusText"
+                }
         ) {
             Box(
                 modifier = Modifier
@@ -89,8 +96,8 @@ fun PilssCommandHeader(
             )
             Text(
                 text = statusText.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (statusOnline) PilssStatusColors.online else PilssStatusColors.offline
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onBackground
             )
         }
     }
@@ -145,10 +152,10 @@ fun RealtimeStatusBadge(state: RealtimeState, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(RoundedCornerShape(PilssDimens.cornerChip))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = PilssSpacing.sm, vertical = 3.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .semantics { contentDescription = "Realtime status: ${presentation.label}" },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PilssSpacing.xs)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(
             modifier = Modifier
@@ -194,22 +201,65 @@ fun AnimatedCounter(
 
 @Composable
 fun PilssSkeletonRows(rows: Int = 3, modifier: Modifier = Modifier) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-    val alpha = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (visible) 0.35f else 0.15f,
-        animationSpec = tween(PilssMotion.SLOW),
-        label = "skeleton-alpha"
-    )
+    // RN parity (Stage 13B): a 160dp sheen sweeps each row (-160 -> 180
+    // of row width), staggered 90ms per row, repeating every 840ms.
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminanceCompat()
+    val sheenStart = scheme.primary.copy(alpha = if (dark) 0.10f else 0.08f)
+    val sheenMid = scheme.primary.copy(alpha = if (dark) 0.02f else 0.02f)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PilssSpacing.sm)) {
-        repeat(rows.coerceIn(1, 8)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(PilssDimens.skeletonRowHeight)
-                    .clip(RoundedCornerShape(PilssDimens.cornerCard))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha.value))
+        repeat(rows.coerceIn(1, 8)) { index ->
+            val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton-$index")
+            val sweep by transition.animateFloat(
+                initialValue = -160f,
+                targetValue = 180f,
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    animation = tween(durationMillis = 840, delayMillis = index * 90, easing = PilssMotion.EasingStandard),
+                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                ),
+                label = "skeletonSweep"
+            )
+            BoxWithConstraintsShimmer(
+                sweepPx = sweep,
+                baseColor = scheme.surfaceVariant,
+                sheenStart = sheenStart,
+                sheenMid = sheenMid
             )
         }
     }
 }
+
+@Composable
+private fun BoxWithConstraintsShimmer(
+    sweepPx: Float,
+    baseColor: Color,
+    sheenStart: Color,
+    sheenMid: Color
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(PilssDimens.skeletonRowHeight)
+            .clip(RoundedCornerShape(PilssDimens.cornerCard))
+            .background(baseColor)
+    ) {
+        val rowWidth = constraints.maxWidth.toFloat()
+        val left = rowWidth * sweepPx / 100f
+        Box(
+            modifier = Modifier
+                .offset(x = with(androidx.compose.ui.platform.LocalDensity.current) { left.toDp() })
+                .width(160.dp)
+                .height(PilssDimens.skeletonRowHeight)
+                .background(
+                    brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.3f to sheenStart,
+                        0.6f to sheenMid,
+                        1f to Color.Transparent
+                    )
+                )
+        )
+    }
+}
+
+private fun androidx.compose.ui.graphics.Color.luminanceCompat(): Boolean = luminance() > 0.5f

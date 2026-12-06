@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,7 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.pilss.mobile.ui.theme.PilssSpacing
 
-/** Centered determinate-agnostic loading state with an optional label. */
+/** Centered loading state with an optional label (RN metrics: pad 24, gap 16). */
 @Composable
 fun PilssLoadingIndicator(
     modifier: Modifier = Modifier,
@@ -46,7 +45,7 @@ fun PilssLoadingIndicator(
     }
 }
 
-/** Empty state placeholder (icon-free, typographic — PILSS identity). */
+/** Empty state placeholder (RN metrics: wrap pad 24, gap 4, centered). */
 @Composable
 fun PilssEmptyState(
     title: String,
@@ -56,7 +55,7 @@ fun PilssEmptyState(
     PilssStateColumn(modifier = modifier, title = title, message = message)
 }
 
-/** Error state with optional retry action. */
+/** Error state with optional retry action (RN retry is the primary button). */
 @Composable
 fun PilssErrorState(
     title: String,
@@ -67,9 +66,7 @@ fun PilssErrorState(
 ) {
     PilssStateColumn(modifier = modifier, title = title, message = message) {
         if (retryLabel != null && onRetry != null) {
-            Button(onClick = onRetry) {
-                Text(text = retryLabel, style = MaterialTheme.typography.labelLarge)
-            }
+            PilssPrimaryButton(text = retryLabel, onClick = onRetry)
         }
     }
 }
@@ -81,9 +78,14 @@ private fun PilssStateColumn(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {}
 ) {
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(PilssSpacing.lg),
+        contentAlignment = Alignment.Center
+    ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(PilssSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(PilssSpacing.xs),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(

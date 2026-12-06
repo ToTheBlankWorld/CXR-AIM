@@ -1,5 +1,9 @@
 package org.pilss.mobile.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -14,20 +18,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import org.pilss.mobile.ui.animation.PilssMotion
+import org.pilss.mobile.ui.theme.DarkTextDisabled
+import org.pilss.mobile.ui.theme.LightTextDisabled
 import org.pilss.mobile.ui.theme.PilssDimens
 import org.pilss.mobile.ui.theme.PilssSpacing
 
 /**
- * PILSS button hierarchy:
- *  - primary   filled brand blue, one per screen (major action)
- *  - secondary outlined/tonal, supporting actions
- *  - danger    red, destructive only (call sites set the color explicitly)
+ * PILSS button hierarchy (Stage 13B RN parity):
+ *  - primary   filled brand color, one per screen (major action), with
+ *              the RN glow shadow (brand at 35% alpha, soft radius)
+ *              and a 0.97 press scale spring.
+ *  - secondary outlined, supporting actions; border primary, loading
+ *              spinner plus optional loadingText swap.
  *
- * All three meet the 48dp accessibility floor, expose a disabled state and
- * an in-flight [loading] state, and keep the Material ripple press feedback.
- * Full width is reserved for major actions (SIGN IN / CONNECT / PAIR / START).
+ * Disabled text uses the textDisabled token (not textSecondary):
+ * light #65605A / dark #858079. All sizes meet the 52dp RN height.
  */
 @Composable
 fun PilssPrimaryButton(
@@ -38,18 +51,43 @@ fun PilssPrimaryButton(
     loading: Boolean = false,
     loadingText: String? = null
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val textDisabled = if (scheme.background.luminance() <= 0.5f) DarkTextDisabled else LightTextDisabled
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !loading) 0.97f else 1f,
+        animationSpec = PilssMotion.springPress(),
+        label = "primaryPressScale"
+    )
+    val isEnabled = enabled && !loading
     Button(
         onClick = onClick,
-        enabled = enabled && !loading,
+        enabled = isEnabled,
+        interactionSource = interactionSource,
         modifier = modifier
             .defaultMinSize(minHeight = PilssSpacing.minTouchTarget)
-            .height(PilssDimens.buttonHeight),
+            .height(PilssDimens.buttonHeight)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(
+                if (isEnabled) {
+                    Modifier.shadow(
+                        elevation = PilssDimens.elevationRaised,
+                        shape = MaterialTheme.shapes.medium,
+                        clip = false,
+                        ambientColor = scheme.primary.copy(alpha = 0.35f),
+                        spotColor = scheme.primary.copy(alpha = 0.35f)
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         shape = MaterialTheme.shapes.medium,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            containerColor = scheme.primary,
+            contentColor = scheme.onPrimary,
+            disabledContainerColor = scheme.surfaceVariant,
+            disabledContentColor = textDisabled
         ),
         contentPadding = PaddingValues(horizontal = PilssSpacing.lg, vertical = PilssSpacing.md)
     ) {
@@ -57,7 +95,7 @@ fun PilssPrimaryButton(
             CircularProgressIndicator(
                 modifier = Modifier.size(18.dp),
                 strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onPrimary
+                color = scheme.onPrimary
             )
             Spacer(modifier = Modifier.width(PilssSpacing.sm))
             Text(text = loadingText ?: text, style = MaterialTheme.typography.labelLarge)
@@ -73,18 +111,35 @@ fun PilssSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    loading: Boolean = false
+    loading: Boolean = false,
+    loadingText: String? = null
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val textDisabled = if (scheme.background.luminance() <= 0.5f) DarkTextDisabled else LightTextDisabled
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled && !loading) 0.97f else 1f,
+        animationSpec = PilssMotion.springPress(),
+        label = "secondaryPressScale"
+    )
+    val isEnabled = enabled && !loading
     OutlinedButton(
         onClick = onClick,
-        enabled = enabled && !loading,
+        enabled = isEnabled,
+        interactionSource = interactionSource,
         modifier = modifier
             .defaultMinSize(minHeight = PilssSpacing.minTouchTarget)
-            .height(PilssDimens.buttonHeight),
+            .height(PilssDimens.buttonHeight)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
         shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(
+            PilssDimens.borderHairline,
+            if (isEnabled) scheme.primary else scheme.outline
+        ),
         colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = MaterialTheme.colorScheme.primary,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            contentColor = scheme.primary,
+            disabledContentColor = textDisabled
         ),
         contentPadding = PaddingValues(horizontal = PilssSpacing.lg, vertical = PilssSpacing.md)
     ) {
@@ -92,11 +147,11 @@ fun PilssSecondaryButton(
             CircularProgressIndicator(
                 modifier = Modifier.size(18.dp),
                 strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary
+                color = scheme.primary
             )
             Spacer(modifier = Modifier.width(PilssSpacing.sm))
         }
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
+        Text(text = loadingText ?: text, style = MaterialTheme.typography.labelLarge)
     }
 }
 

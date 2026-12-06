@@ -84,6 +84,14 @@ val PilssTypography: Typography = Typography(
         lineHeight = 22.sp,
         letterSpacing = 0.1.sp
     ),
+    // RN parity (Stage 13B): notifications and compact headings use the
+    // Lora Semi 14/20 cut, not the Material default sans titleSmall.
+    titleSmall = TextStyle(
+        fontFamily = TarisLoraFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
     bodyLarge = TextStyle(
         fontFamily = PilssInterFontFamily,
         fontWeight = FontWeight.Normal,

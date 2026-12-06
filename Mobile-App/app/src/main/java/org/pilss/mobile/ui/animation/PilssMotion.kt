@@ -48,6 +48,25 @@ object PilssMotion {
         visibilityThreshold = null
     )
 
+    /**
+     * RN press spring parity (Stage 13B): Reanimated spring
+     * {damping 15, stiffness 150, mass 1} → damping ratio ≈ 0.61.
+     * Compose stiffness is perceptual here; value tuned to match the
+     * RN press settle on device.
+     */
+    fun <T> springPress(): SpringSpec<T> = SpringSpec(
+        dampingRatio = 0.62f,
+        stiffness = 340f,
+        visibilityThreshold = null
+    )
+
+    /** RN snap spring parity {damping 22, stiffness 260} → ratio ≈ 0.68. */
+    fun <T> springSnapRn(): SpringSpec<T> = SpringSpec(
+        dampingRatio = 0.7f,
+        stiffness = 430f,
+        visibilityThreshold = null
+    )
+
     fun <T> tweenNormal(): androidx.compose.animation.core.TweenSpec<T> =
         tween(durationMillis = NORMAL, easing = EasingStandard)
 

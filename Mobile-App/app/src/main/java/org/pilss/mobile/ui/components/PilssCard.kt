@@ -9,46 +9,62 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.pilss.mobile.ui.theme.PilssDimens
 import org.pilss.mobile.ui.theme.PilssSpacing
-import org.pilss.mobile.ui.theme.PilssTextStyles
 
 /**
- * PILSS surface cards. [PilssCard] is the generic container;
- * [PilssMetricCard] renders a labeled technical metric
- * (uppercase label over a monospace value).
+ * PILSS surface cards (Stage 13B RN parity). [PilssCard] is the generic
+ * container: r12, hairline outlineVariant border, soft shadow
+ * (#191919 light / black dark at 6% alpha), and the solid primary
+ * left accent line (2dp, full height, inset one hairline — pass
+ * [noAccent] to drop it). [PilssMetricCard] renders a labeled
+ * technical metric (uppercase label over a monospace value, with the
+ * supporting text below the value).
  */
 @Composable
 fun PilssCard(
     modifier: Modifier = Modifier,
+    noAccent: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() <= 0.5f
+    val shadowColor = if (dark) Color.Black.copy(alpha = 0.06f) else Color(0xFF191919).copy(alpha = 0.06f)
+    val cardShape = RoundedCornerShape(PilssDimens.cornerCard)
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(PilssDimens.cornerCard),
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = PilssDimens.elevationCard + 1.dp,
+                shape = cardShape,
+                clip = false,
+                ambientColor = shadowColor,
+                spotColor = shadowColor
+            ),
+        shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface
+            containerColor = scheme.surface,
+            contentColor = scheme.onSurface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = PilssDimens.elevationCard),
-        border = BorderStroke(PilssDimens.borderHairline, MaterialTheme.colorScheme.outlineVariant)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(PilssDimens.borderHairline, scheme.outlineVariant)
     ) {
         // Left accent line — the instrumentation-panel signature. Geometry
         // rules so it never reads as a broken border: it sits one hairline
@@ -61,19 +77,21 @@ fun PilssCard(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
         ) {
-            Box(modifier = Modifier.width(PilssDimens.borderHairline))
-            Box(
-                modifier = Modifier
-                    .width(PilssDimens.accentLineWidth)
-                    .fillMaxHeight()
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = PilssDimens.cornerCard,
-                            bottomStart = PilssDimens.cornerCard
+            if (!noAccent) {
+                Box(modifier = Modifier.width(PilssDimens.borderHairline))
+                Box(
+                    modifier = Modifier
+                        .width(PilssDimens.accentLineWidth)
+                        .fillMaxHeight()
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = PilssDimens.cornerCard,
+                                bottomStart = PilssDimens.cornerCard
+                            )
                         )
-                    )
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-            )
+                        .background(scheme.primary)
+                )
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -103,13 +121,10 @@ fun PilssMetricCard(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(PilssSpacing.sm)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(PilssSpacing.xs)) {
             Text(
                 text = value,
-                style = PilssTextStyles.MetricMedium,
+                style = org.pilss.mobile.ui.theme.PilssTextStyles.MetricMedium,
                 color = accent
             )
             if (supportingText != null) {
