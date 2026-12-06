@@ -146,3 +146,11 @@ data class OperationResultDto(
     val success: Boolean = true,
     @SerialName("shooter_id") val shooterId: String? = null
 )
+
+/** POST /api/v1/camera/before_fire response (RN parity, Stage 13D). */
+@Serializable
+data class BeforeFireResponseDto(
+    val success: Boolean = true,
+    val method: String? = null,
+    @SerialName("file_path") val filePath: String? = null
+)

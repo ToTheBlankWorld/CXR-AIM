@@ -232,6 +232,22 @@ interface TarisApi {
         @Path("shot_id") shotId: String,
         @Body request: ShotValidityRequest
     ): Response<ShotDto>
+
+    /** Capture + calibrate the round baseline (lane control, RN parity). */
+    @POST("api/v1/camera/before_fire")
+    suspend fun captureBeforeFire(
+        @Query("session_id") sessionId: String
+    ): Response<org.pilss.mobile.data.dto.BeforeFireResponseDto>
+
+    /**
+     * Capture a fresh frame and run shot detection. The backend returns
+     * the created shot records; authoritative state is re-read with a
+     * REST resync afterwards, so the payload is not parsed here.
+     */
+    @POST("api/v1/camera/trigger")
+    suspend fun triggerShot(
+        @Query("session_id") sessionId: String
+    ): Response<kotlinx.serialization.json.JsonElement>
 }
 
 /** Backward-compatibility alias for legacy code and binary compatibility. */

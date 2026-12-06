@@ -13,6 +13,8 @@ import org.pilss.mobile.core.common.PilssResult
 import org.pilss.mobile.core.network.WorkstationAddress
 import org.pilss.mobile.data.api.PilssApi
 import org.pilss.mobile.data.dto.AddShooterRequest
+import org.pilss.mobile.data.dto.BeforeFireResponseDto
+import org.pilss.mobile.data.dto.CameraPingDto
 import org.pilss.mobile.data.dto.CandidateDto
 import org.pilss.mobile.data.dto.CandidateImageDto
 import org.pilss.mobile.data.dto.CreateUnitRequest
@@ -75,6 +77,21 @@ interface OperationsDataSource {
         address: WorkstationAddress,
         unitNumber: String,
         shooterId: String
+    ): PilssResult<Boolean>
+
+    /** Lane-camera reachability for the live console (RN parity). */
+    suspend fun cameraPing(address: WorkstationAddress): PilssResult<CameraPingDto>
+
+    /** Capture + calibrate the round baseline for [sessionId]. */
+    suspend fun captureBeforeFire(
+        address: WorkstationAddress,
+        sessionId: String
+    ): PilssResult<BeforeFireResponseDto>
+
+    /** Capture a fresh frame and run shot detection for [sessionId]. */
+    suspend fun triggerShot(
+        address: WorkstationAddress,
+        sessionId: String
     ): PilssResult<Boolean>
 }
 
@@ -180,6 +197,73 @@ class RetrofitOperationsDataSource(
         shooterId: String
     ): PilssResult<Boolean> {
         val result = execute(address) { removeShooter(unitNumber, shooterId) }
+        return when (result) {
+            is PilssResult.Success -> PilssResult.Success(true)
+            is PilssResult.Failure -> result
+            PilssResult.Loading -> PilssResult.Loading
+        }
+    }
+
+    override suspend fun cameraPing(address: WorkstationAddress): PilssResult<CameraPingDto> =
+        execute(address) { cameraPing() }
+
+    // Capture endpoints run real camera work: RN allows 60s per call
+    // while the shared client caps calls at 8s, so they get a cloned
+    // client with capture-sized timeouts (auth interceptors preserved).
+    private val captureClient: okhttp3.OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(65, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun captureApi(address: WorkstationAddress): PilssApi =
+        apiFor(address, captureClient, pilssJson)
+
+    private suspend fun <T> executeCapture(
+        address: WorkstationAddress,
+        block: suspend PilssApi.() -> Response<T>
+    ): PilssResult<T> = withContext(Dispatchers.IO) {
+        try {
+            val response = captureApi(address).block()
+            val body = response.body()
+            if (response.isSuccessful) {
+                @Suppress("UNCHECKED_CAST")
+                if (body == null) {
+                    PilssResult.Failure(
+                        PilssError(
+                            org.pilss.mobile.core.common.PilssErrorKind.MALFORMED_RESPONSE,
+                            "Empty response"
+                        )
+                    )
+                } else {
+                    PilssResult.Success(body)
+                }
+            } else {
+                PilssResult.Failure(
+                    PilssError(
+                        httpStatusToErrorKind(response.code()),
+                        "HTTP ${response.code()}"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            PilssResult.Failure(transportError(e))
+        }
+    }
+
+    override suspend fun captureBeforeFire(
+        address: WorkstationAddress,
+        sessionId: String
+    ): PilssResult<BeforeFireResponseDto> =
+        executeCapture(address) { captureBeforeFire(sessionId) }
+
+    override suspend fun triggerShot(
+        address: WorkstationAddress,
+        sessionId: String
+    ): PilssResult<Boolean> {
+        val result = executeCapture(address) { triggerShot(sessionId) }
         return when (result) {
             is PilssResult.Success -> PilssResult.Success(true)
             is PilssResult.Failure -> result

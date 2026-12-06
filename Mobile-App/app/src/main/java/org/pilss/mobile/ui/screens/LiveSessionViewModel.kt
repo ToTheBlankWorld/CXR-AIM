@@ -52,7 +52,11 @@ data class LiveSessionUiState(
     val imageLoading: Boolean = false,
     val imageError: Boolean = false,
     val shotUpdateFailed: Boolean = false,
-    val updatingShotIds: Set<String> = emptySet()
+    val updatingShotIds: Set<String> = emptySet(),
+    // Lane camera + capture actions (RN console parity, Stage 13D).
+    val cameraOnline: Boolean? = null,
+    val cameraDims: String? = null,
+    val captureAction: CaptureActionState = CaptureActionState.Idle
 )
 
 private data class LiveExtras(
@@ -73,7 +77,10 @@ private data class LiveExtras(
     val imageLoading: Boolean = false,
     val imageError: Boolean = false,
     val shotUpdateFailed: Boolean = false,
-    val updatingShotIds: Set<String> = emptySet()
+    val updatingShotIds: Set<String> = emptySet(),
+    val cameraOnline: Boolean? = null,
+    val cameraDims: String? = null,
+    val captureAction: CaptureActionState = CaptureActionState.Idle
 )
 
 /**
@@ -142,7 +149,10 @@ class LiveSessionViewModel(
                 imageLoading = extra.imageLoading,
                 imageError = extra.imageError,
                 shotUpdateFailed = extra.shotUpdateFailed,
-                updatingShotIds = extra.updatingShotIds
+                updatingShotIds = extra.updatingShotIds,
+                cameraOnline = extra.cameraOnline,
+                cameraDims = extra.cameraDims,
+                captureAction = extra.captureAction
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveSessionUiState())
     }
@@ -412,12 +422,113 @@ class LiveSessionViewModel(
                 selectedCandidate = null,
                 profile = null,
                 latestImageUrl = null,
-                imageError = false
+                imageError = false,
+                cameraOnline = null,
+                cameraDims = null,
+                captureAction = CaptureActionState.Idle
             )
         }
         // Deliberately do NOT auto-reload: a running session still exists
         // server-side, and re-opening it immediately would make CLOSE VIEW
         // a no-op. The start panel lists it with an explicit OPEN action.
+    }
+
+
+    /** Lane-camera reachability for the console camera card. */
+    fun loadCameraPing() {
+        val address = workstationAddress() ?: return
+        val operations = operationsDataSource ?: return
+        viewModelScope.launch {
+            when (val result = operations.cameraPing(address)) {
+                is PilssResult.Success -> {
+                    val ping = result.data
+                    extras.update {
+                        it.copy(
+                            cameraOnline = ping.online,
+                            cameraDims = ping.width?.let { w ->
+                                ping.height?.let { h -> "$w \u00d7 $h" }
+                            }
+                        )
+                    }
+                }
+                is PilssResult.Failure -> extras.update {
+                    it.copy(cameraOnline = null, cameraDims = null)
+                }
+                PilssResult.Loading -> Unit
+            }
+        }
+    }
+
+    /**
+     * Before Fire / Trigger capture (RN parity): offline cameras are
+     * refused before any capture call; success resyncs authoritative
+     * REST state so shots/geometry/baseline refresh immediately.
+     */
+    fun runCaptureAction(which: CaptureAction) {
+        val address = workstationAddress() ?: return
+        val operations = operationsDataSource ?: return
+        val sessionId = sessionRepository.state.value.session?.id ?: return
+        viewModelScope.launch {
+            var online = extras.value.cameraOnline
+            if (online == null) {
+                val ping = operations.cameraPing(address)
+                if (ping is PilssResult.Success) {
+                    online = ping.data.online
+                    val dims = ping.data.width?.let { w -> ping.data.height?.let { h -> "$w \u00d7 $h" } }
+                    extras.update { it.copy(cameraOnline = online, cameraDims = dims) }
+                }
+            }
+            if (online != true) {
+                extras.update {
+                    it.copy(
+                        captureAction = CaptureActionState.Error(
+                            which,
+                            "Camera is offline. Start the lane camera on the workstation."
+                        )
+                    )
+                }
+                return@launch
+            }
+            extras.update { it.copy(captureAction = CaptureActionState.Busy(which)) }
+            when (which) {
+                CaptureAction.BEFORE -> when (val r = operations.captureBeforeFire(address, sessionId)) {
+                    is PilssResult.Success -> {
+                        sessionRepository.resync()
+                        loadCameraPing()
+                        extras.update {
+                            it.copy(
+                                captureAction = CaptureActionState.Ok(
+                                    which,
+                                    r.data.method?.let { method -> "Baseline captured \u00b7 $method" }
+                                        ?: "Baseline captured and calibrated."
+                                )
+                            )
+                        }
+                    }
+                    is PilssResult.Failure -> extras.update {
+                        it.copy(captureAction = CaptureActionState.Error(which, captureActionErrorMessage(r.error.kind)))
+                    }
+                    PilssResult.Loading -> Unit
+                }
+                CaptureAction.TRIGGER -> when (val r = operations.triggerShot(address, sessionId)) {
+                    is PilssResult.Success -> {
+                        sessionRepository.resync()
+                        extras.update {
+                            it.copy(
+                                captureAction = CaptureActionState.Ok(
+                                    which,
+                                    "Trigger processed \u2014 shot captured and scored."
+                                )
+                            )
+                        }
+                    }
+                    is PilssResult.Failure -> extras.update {
+                        it.copy(captureAction = CaptureActionState.Error(which, captureActionErrorMessage(r.error.kind)))
+                    }
+                    PilssResult.Loading -> Unit
+                }
+            }
+        }
     }
 
     private fun userMessage(error: PilssError): String = when (error.kind) {
@@ -427,4 +538,24 @@ class LiveSessionViewModel(
             "Workstation unreachable. Check the connection."
         else -> error.message ?: "The workstation rejected the request."
     }
+}
+
+/** Which lane-capture action is in flight (RN Before Fire / Trigger). */
+enum class CaptureAction { BEFORE, TRIGGER }
+
+/** Capture feedback state for the lane-control cards. */
+sealed interface CaptureActionState {
+    data object Idle : CaptureActionState
+    data class Busy(val action: CaptureAction) : CaptureActionState
+    data class Ok(val action: CaptureAction, val message: String) : CaptureActionState
+    data class Error(val action: CaptureAction, val message: String) : CaptureActionState
+}
+
+/** RN actionError mapping (Stage 13D): fixed user-safe copy per kind. */
+internal fun captureActionErrorMessage(kind: PilssErrorKind): String = when (kind) {
+    PilssErrorKind.UNAUTHORIZED -> "Session expired. Sign in again to capture."
+    PilssErrorKind.FORBIDDEN -> "This account cannot operate the lane camera."
+    PilssErrorKind.CONNECTION_TIMEOUT -> "The workstation did not answer in time. Try again."
+    PilssErrorKind.NETWORK_UNREACHABLE -> "Workstation unreachable. Check the Wi-Fi connection."
+    else -> "The workstation rejected the capture request."
 }
